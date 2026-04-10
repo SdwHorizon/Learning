@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepResearcher 训练流程图</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--card2:#334155;--ac:#38bdf8;--ac2:#a78bfa;--ac3:#34d399;--ac4:#fb923c;--ac5:#f472b6;--tx:#e2e8f0;--txd:#94a3b8;--bd:#475569;--ok:#22c55e;--wn:#eab308}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--tx);line-height:1.6}
+.nav{position:sticky;top:0;z-index:100;background:rgba(15,23,42,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--bd);padding:12px 32px;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.nav-logo{font-size:20px;font-weight:800;background:linear-gradient(135deg,var(--ac),var(--ac2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav a{color:var(--txd);text-decoration:none;font-size:14px;font-weight:500;transition:color .2s}
+.nav a:hover{color:var(--ac)}
+.hero{text-align:center;padding:60px 24px 44px;background:linear-gradient(180deg,rgba(56,189,248,.08),transparent)}
+.hero h1{font-size:38px;font-weight:800;margin-bottom:12px}
+.hero h1 span{background:linear-gradient(135deg,var(--ac),var(--ac2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{color:var(--txd);font-size:16px;max-width:720px;margin:0 auto}
+.ct{max-width:1100px;margin:0 auto;padding:0 24px}
+section{padding:48px 0}
+.st{font-size:26px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:12px}
+.ss{color:var(--txd);margin-bottom:28px;font-size:14px}
+.icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.bb{background:rgba(56,189,248,.12)}.bp{background:rgba(167,139,250,.12)}.bg{background:rgba(52,211,153,.12)}.bo{background:rgba(251,146,60,.12)}.bk{background:rgba(244,114,182,.12)}
+/* flow */
+.fo{display:flex;flex-direction:column;align-items:center;gap:0}
+.fs{width:100%;max-width:660px;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:20px 24px;position:relative}
+.fs .sn{position:absolute;top:-14px;left:24px;background:var(--ac);color:var(--bg);font-weight:800;font-size:13px;padding:2px 14px;border-radius:20px}
+.fs h3{font-size:16px;font-weight:700;margin:4px 0 6px}
+.fs p{font-size:13px;color:var(--txd)}
+.tgs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tg{font-size:11px;padding:2px 10px;border-radius:12px;font-weight:600}
+.tb{background:rgba(56,189,248,.15);color:var(--ac)}.tp{background:rgba(167,139,250,.15);color:var(--ac2)}.tgr{background:rgba(52,211,153,.15);color:var(--ac3)}.to{background:rgba(251,146,60,.15);color:var(--ac4)}
+.fa{width:2px;height:28px;background:linear-gradient(var(--ac),var(--ac2));position:relative}.fa::after{content:'▼';position:absolute;bottom:-10px;left:50%;transform:translateX(-50%);color:var(--ac2);font-size:11px}
+/* loop */
+.lc{background:var(--card);border:2px solid var(--ac);border-radius:18px;padding:32px 24px;position:relative;overflow:hidden}
+.lc::before{content:'🔄 Multi-Turn Deep Research Loop (最多 max_turns=10 轮)';position:absolute;top:0;left:0;right:0;background:linear-gradient(135deg,var(--ac),var(--ac2));color:var(--bg);font-weight:800;font-size:13px;text-align:center;padding:6px 0}
+.li{margin-top:28px;display:grid;gap:14px}
+.lsc{background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:16px 18px;display:flex;gap:14px;align-items:flex-start}
+.lsc .li2{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.lsc h4{font-size:14px;font-weight:700;margin-bottom:4px}
+.lsc p{font-size:12.5px;color:var(--txd)}
+.dd{max-width:400px;margin:14px auto;background:linear-gradient(135deg,rgba(234,179,8,.1),rgba(251,146,60,.1));border:2px dashed var(--wn);border-radius:14px;text-align:center;padding:14px;font-weight:700;font-size:14px}
+.db{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}
+.br{border-radius:12px;padding:12px;text-align:center;font-size:13px;font-weight:600}
+.by{background:rgba(52,211,153,.1);border:1px solid var(--ac3);color:var(--ac3)}
+.bn{background:rgba(56,189,248,.1);border:1px solid var(--ac);color:var(--ac)}
+/* arch */
+.ag{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.ac2{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;transition:border-color .3s,transform .2s}
+.ac2:hover{border-color:var(--ac);transform:translateY(-2px)}
+.ac2 h4{font-size:14px;font-weight:700;margin:10px 0 4px}
+.ac2 p{font-size:12.5px;color:var(--txd)}
+/* example */
+.et{position:relative;padding-left:34px}
+.et::before{content:'';position:absolute;left:13px;top:0;bottom:0;width:3px;background:linear-gradient(var(--ac),var(--ac2),var(--ac3));border-radius:3px}
+.ei{position:relative;margin-bottom:20px}
+.ei::before{content:'';position:absolute;left:-27px;top:8px;width:13px;height:13px;border-radius:50%;border:3px solid var(--ac);background:var(--bg)}
+.ei:nth-child(even)::before{border-color:var(--ac2)}
+.ei:nth-child(3n)::before{border-color:var(--ac3)}
+.ec{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px 18px}
+.el{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
+.l-sys{color:var(--ac5)}.l-usr{color:var(--ac)}.l-thk{color:var(--ac2)}.l-tool{color:var(--ac4)}.l-res{color:var(--ac3)}.l-ans{color:var(--ok)}
+.ec .cnt{font-size:13px;line-height:1.7;white-space:pre-wrap}
+.ec .cnt code{background:rgba(56,189,248,.1);padding:1px 6px;border-radius:4px;font-size:12px;color:var(--ac)}
+.hb{background:rgba(56,189,248,.06);border-left:3px solid var(--ac);padding:8px 12px;margin:6px 0;border-radius:0 8px 8px 0;font-size:12.5px}
+/* table */
+.ctb{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+.ctb thead{background:var(--card2)}
+.ctb th,.ctb td{text-align:left;padding:9px 14px;font-size:13px;border-bottom:1px solid var(--bd)}
+.ctb th{font-weight:700;color:var(--ac);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.ctb td:first-child{font-family:Consolas,'Fira Code',monospace;color:var(--ac3);font-weight:600}
+/* grpo */
+.gf{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:20px;text-align:center;margin:16px 0}
+.gf .fm{font-family:Georgia,'Times New Roman',serif;font-size:17px;color:var(--ac);margin:10px 0;line-height:2}
+.gf p{font-size:13px;color:var(--txd);margin-top:8px}
+.sep{width:100%;height:1px;background:linear-gradient(90deg,transparent,var(--bd),transparent)}
+footer{text-align:center;padding:36px 24px;color:var(--txd);font-size:13px;border-top:1px solid var(--bd)}
+@media(max-width:768px){.hero h1{font-size:26px}.db{grid-template-columns:1fr}.ag{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<nav class="nav">
+<div class="nav-logo">DeepResearcher</div>
+<a href="#overview">总体流程</a><a href="#config">关键配置</a><a href="#arch">系统架构</a><a href="#loop">深度检索</a><a href="#grpo">GRPO</a><a href="#example">完整样例</a>
+</nav>
+
+<div class="hero">
+<h1><span>DeepResearcher</span> 训练流程图</h1>
+<p>基于 GRPO 强化学习的多轮深度检索研究助手 —— LLM 学会自主搜索、阅读网页、综合分析，最终给出答案。</p>
+</div>
+
+<!-- ===== 1. OVERVIEW ===== -->
+<section id="overview"><div class="ct">
+<div class="st"><div class="icon bb">📋</div>一、总体训练流程</div>
+<p class="ss">从 train_grpo.sh 启动到模型参数更新的完整 Pipeline</p>
+<div class="fo">
+
+<div class="fs"><div class="sn">STEP 1</div>
+<h3>🚀 初始化与启动</h3>
+<p>通过 <code>verl.trainer.main_ppo</code> 启动 Ray 集群，加载 <b>Qwen2.5-7B-Instruct</b>，初始化 Actor/Critic/Ref Worker，创建 Reward Manager，配置 FSDP 参数卸载。</p>
+<div class="tgs"><span class="tg tb">Ray 集群</span><span class="tg tp">FSDP 分布式</span><span class="tg tgr">8 GPU × 1 Node</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 2</div>
+<h3>📦 数据加载</h3>
+<p>从 train.parquet 加载训练数据，batch_size=256。每条数据是一个需要深度研究的复杂问题。</p>
+<div class="tgs"><span class="tg tb">batch_size=256</span><span class="tg to">max_prompt=30767</span><span class="tg tp">max_response=2000</span></div></div>
+<div class="fa"></div>
+
+<div class="fs" style="border-color:var(--ac);border-width:2px">
+<div class="sn" style="background:linear-gradient(135deg,var(--ac),var(--ac2))">STEP 3 ⭐ 核心</div>
+<h3>🔄 多轮深度检索生成 (Agent GRPO Rollout)</h3>
+<p>核心！每条 prompt 生成 <b>n=16</b> 条独立轨迹。每条轨迹最多 <b>10 轮</b>交互：LLM 思考 → 调用搜索/浏览工具 → 获取结果 → 继续思考……直到给出最终答案。</p>
+<div class="tgs"><span class="tg to">agent_grpo.n=16</span><span class="tg tb">max_turns=10</span><span class="tg tgr">online_search</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 4</div>
+<h3>📊 计算 Log Prob & Reference Log Prob</h3>
+<p>Actor 计算当前策略的 old_log_probs；Reference Model 计算 ref_log_prob 用于 KL 散度约束（kl_coef=0.001）。</p>
+<div class="tgs"><span class="tg tp">use_kl_loss=true</span><span class="tg tb">kl_coef=0.001</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 5</div>
+<h3>🏆 奖励计算 (Reward)</h3>
+<p>对最终答案使用规则奖励函数评分（F1/EM），支持 HotpotQA、NQ、2Wiki 等 QA 数据集。从 &lt;answer&gt; 标签提取答案与 ground truth 对比。</p>
+<div class="tgs"><span class="tg tgr">F1 Score</span><span class="tg to">Format Reward</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 6</div>
+<h3>📈 GRPO Advantage 计算</h3>
+<p>同一 prompt 的 16 条轨迹组内归一化：advantage = (reward - mean) / std。用于后续策略梯度更新。</p>
+<div class="tgs"><span class="tg tp">Group Relative</span><span class="tg tb">Outcome Supervision</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 7</div>
+<h3>⚡ 策略更新 (Actor Update)</h3>
+<p>使用 GRPO advantage 对 Actor 做 PPO-style 策略梯度更新，lr=1e-6。序列并行 (Ulysses SP=4) 处理长序列。</p>
+<div class="tgs"><span class="tg tb">lr=1e-6</span><span class="tg tgr">Ulysses SP=4</span><span class="tg to">FSDP Offload</span></div></div>
+<div class="fa"></div>
+
+<div class="fs"><div class="sn">STEP 8</div>
+<h3>💾 保存 & 验证</h3>
+<p>每 1 步保存 checkpoint（save_freq=1），每 1 步做一次验证（test_freq=1）。日志记录到 WandB。</p>
+<div class="tgs"><span class="tg tgr">save_freq=1</span><span class="tg tp">WandB Logger</span></div></div>
+
+</div></div></section>
+
+<div class="sep"></div>
+
+<!-- ===== 2. CONFIG ===== -->
+<section id="config"><div class="ct">
+<div class="st"><div class="icon bp">⚙️</div>二、关键配置参数</div>
+<p class="ss">train_grpo.sh 中的核心训练超参数</p>
+<table class="ctb">
+<thead><tr><th>参数</th><th>值</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>model.path</td><td>Qwen/Qwen2.5-7B-Instruct</td><td>基础模型</td></tr>
+<tr><td>train_batch_size</td><td>256</td><td>每个训练步的 prompt 数量</td></tr>
+<tr><td>agent_grpo.n</td><td>16</td><td>每条 prompt 生成的独立轨迹数</td></tr>
+<tr><td>max_turns</td><td>10</td><td>每条轨迹最大交互轮数</td></tr>
+<tr><td>search_engine</td><td>online_search</td><td>使用 Google 在线搜索 + 网页浏览</td></tr>
+<tr><td>max_prompt_length</td><td>30767</td><td>最大输入长度</td></tr>
+<tr><td>max_response_length</td><td>2000</td><td>每轮生成最大长度</td></tr>
+<tr><td>actor.optim.lr</td><td>1e-6</td><td>Actor 学习率</td></tr>
+<tr><td>kl_coef</td><td>0.001</td><td>KL 散度惩罚系数</td></tr>
+<tr><td>ulysses_sp_size</td><td>4</td><td>Ulysses 序列并行大小</td></tr>
+<tr><td>param_offload</td><td>true</td><td>FSDP 参数卸载到 CPU</td></tr>
+<tr><td>optimizer_offload</td><td>true</td><td>优化器状态卸载到 CPU</td></tr>
+<tr><td>gpu_memory_util</td><td>0.6</td><td>vLLM 推理 GPU 显存占用比例</td></tr>
+</tbody></table>
+</div></section>
+
+<div class="sep"></div>
+
+<!-- ===== 3. ARCHITECTURE ===== -->
+<section id="arch"><div class="ct">
+<div class="st"><div class="icon bg">🏗️</div>三、系统架构</div>
+<p class="ss">三大核心组件协同工作</p>
+<div class="ag">
+<div class="ac2"><div class="icon bb" style="font-size:24px">🧠</div><h4>Trainer (Driver)</h4><p>ray_trainer.py — 编排整个训练流程：数据分发 → 生成 → 奖励 → 优势计算 → 参数更新。运行在 CPU 上。</p></div>
+<div class="ac2"><div class="icon bp" style="font-size:24px">🤖</div><h4>LLM Generation Manager</h4><p>generation.py — 管理多轮 Agent 交互：构建对话、调用 vLLM 生成、解析 think/tool_call/answer、通过文件信号与 Handler 通信。</p></div>
+<div class="ac2"><div class="icon bo" style="font-size:24px">🔍</div><h4>Search Handler</h4><p>handler.py — 独立进程，监听信号文件。收到搜索请求后并发调用 Google API 搜索、爬取网页内容、用 LLM 做快速摘要，写回结果。</p></div>
+<div class="ac2"><div class="icon bg" style="font-size:24px">🎯</div><h4>Reward Function</h4><p>reward_score/ — 从模型输出的 &lt;answer&gt; 标签中提取答案，与 ground truth 计算 F1 分数作为奖励信号。</p></div>
+<div class="ac2"><div class="icon bk" style="font-size:24px">📡</div><h4>Actor/Ref/Critic Workers</h4><p>FSDP 分布式 workers — Actor 负责生成 & 更新策略，Ref 计算 KL 基线，Critic 估值（可选）。</p></div>
+<div class="ac2"><div class="icon bb" style="font-size:24px">📂</div><h4>Signal / Data 文件通信</h4><p>signal.json + data.json — Trainer 与 Handler 通过文件信号机制异步通信。QUERY_SIGNAL=1 表示有搜索请求，RESPONSE_SIGNAL=0 表示结果就绪。</p></div>
+</div>
+</div></section>
+
+<div class="sep"></div>
+
+<!-- ===== 4. DEEP LOOP ===== -->
+<section id="loop"><div class="ct">
+<div class="st"><div class="icon bo">🔄</div>四、深度检索循环（核心）</div>
+<p class="ss">run_llm_loop() — 每条 prompt × n=16 条轨迹，每条轨迹最多 10 轮交互</p>
+
+<div class="lc">
+<div class="li">
+
+<div class="lsc"><div class="li2 bb">1️⃣</div><div>
+<h4>初始化对话</h4>
+<p>为每条 prompt 创建 n=16 条独立的 messages_list，每条包含 [system_prompt, user_question]。所有轨迹放入 activate_list。</p>
+</div></div>
+
+<div class="lsc"><div class="li2 bp">2️⃣</div><div>
+<h4>构建输入 & 生成</h4>
+<p>对 activate_list 中的消息用 apply_chat_template + tools 格式化，前缀加 &lt;think&gt;。tokenize 后通过 vLLM Actor 生成响应（最大 2000 tokens）。</p>
+</div></div>
+
+<div class="lsc"><div class="li2 bo">3️⃣</div><div>
+<h4>解析模型输出 (parse_response)</h4>
+<p>解析生成内容，判断类型：<br>
+• <b>&lt;think&gt;...&lt;/think&gt;&lt;answer&gt;...&lt;/answer&gt;</b> → 最终答案，标记为已完成<br>
+• <b>&lt;think&gt;...&lt;/think&gt;&lt;tool_call&gt;...&lt;/tool_call&gt;</b> → 工具调用（web_search 或 browse_webpage），继续循环</p>
+</div></div>
+
+<div class="dd">⚡ 判断：是否给出了最终答案？</div>
+<div class="db">
+<div class="br by">✅ 是 → 记录完整对话<br>从 activate_list 中移除</div>
+<div class="br bn">🔄 否 → 执行工具调用<br>继续下一轮</div>
+</div>
+
+<div class="lsc"><div class="li2 bg">4️⃣</div><div>
+<h4>执行搜索 (execute_predictions)</h4>
+<p>将 tool_call 写入 data.json，设置 signal=QUERY_SIGNAL(1)。Handler 进程检测到信号后：<br>
+• <b>web_search</b>：并发调用 Google Serper API 搜索，返回标题+链接+摘要<br>
+• <b>browse_webpage</b>：爬取网页内容，分页阅读，LLM 生成摘要<br>
+写回结果到 data.json，设置 signal=RESPONSE_SIGNAL(0)。</p>
+</div></div>
+
+<div class="lsc"><div class="li2 bk">5️⃣</div><div>
+<h4>更新对话历史</h4>
+<p>将 assistant 的 think + tool_call 和 tool 返回的搜索结果追加到 messages_list。更新 activate_list（移除已完成的轨迹）。</p>
+</div></div>
+
+<div class="lsc"><div class="li2 bb">6️⃣</div><div>
+<h4>循环或结束</h4>
+<p>若 activate_list 非空且未达 max_turns=10，回到步骤 2。否则，对仍未给出答案的轨迹直接截断。最终拼接所有轨迹的 prompt + response 返回给 Trainer。</p>
+</div></div>
+
+</div></div>
+</div></section>
+
+<div class="sep"></div>
+
+<!-- ===== 5. GRPO ===== -->
+<section id="grpo"><div class="ct">
+<div class="st"><div class="icon bp">📐</div>五、GRPO 算法</div>
+<p class="ss">Group Relative Policy Optimization — 组内相对优势策略优化</p>
+
+<div class="gf">
+<div class="fm">
+  advantage_i = (reward_i − mean(rewards_group)) / std(rewards_group)
+</div>
+<p>对同一 prompt 的 16 条轨迹 (agent_grpo.n=16) 计算组内归一化优势。奖励高于组均值的轨迹获得正 advantage，被强化；低于均值的被抑制。</p>
+</div>
+
+<div class="ag" style="grid-template-columns:1fr 1fr;margin-top:16px">
+<div class="ac2"><h4>🆚 与标准 PPO 的区别</h4><p>• 无需 Critic 网络估值（Outcome-level reward）<br>• 同一 prompt 的 n 条轨迹组内对比<br>• 更适合搜索场景中的稀疏奖励</p></div>
+<div class="ac2"><h4>🔑 Agent GRPO 特殊处理</h4><p>• 使用 agent_grpo_idx 而非 uid 做分组<br>• 每条 prompt 复制 n=16 次后与生成结果合并<br>• KL loss 直接在 actor 更新中计算（use_kl_loss=true）</p></div>
+</div>
+</div></section>
+
+<div class="sep"></div>
+
+<!-- ===== 6. EXAMPLE ===== -->
+<section id="example"><div class="ct">
+<div class="st"><div class="icon bg">💡</div>六、完整交互样例</div>
+<p class="ss">以一条复杂问题为例，展示 3 轮深度检索的完整过程（实际最多 10 轮）</p>
+
+<div class="et">
+
+<div class="ei"><div class="ec">
+<div class="el l-sys">System Prompt</div>
+<div class="cnt">You are Deep AI Research Assistant. Today is 2025-04-10.
+The question requires a *deep research* to answer.
+I provide you with two tools: <code>web_search</code> and <code>browse_webpage</code>.
+
+Output format: &lt;think&gt;...&lt;/think&gt;&lt;answer&gt;...&lt;/answer&gt; or &lt;think&gt;...&lt;/think&gt;&lt;tool_call&gt;...&lt;/tool_call&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-usr">User Question</div>
+<div class="cnt">Who was the first Chinese scientist to win the Nobel Prize in Physics, and what was their key contribution?</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-thk">🧠 Round 1 — LLM 思考</div>
+<div class="cnt">&lt;think&gt;
+This question asks about the first Chinese scientist to win the Nobel Prize in Physics. I need to search for this information. Let me search for Chinese Nobel Prize winners in Physics to find accurate information.
+&lt;/think&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-tool">🔧 Round 1 — Tool Call</div>
+<div class="cnt">&lt;tool_call&gt;
+{"name": "web_search", "arguments": {"query": ["first Chinese scientist Nobel Prize Physics"]}}
+&lt;/tool_call&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-res">📄 Round 1 — 搜索结果 (Handler 返回)</div>
+<div class="cnt"><div class="hb">[{"search_query": "first Chinese scientist Nobel Prize Physics", "web_page_info_list": [
+  {"title": "Tsung-Dao Lee - Nobel Prize", "url": "https://nobelprize.org/...", "quick_summary": "Tsung-Dao Lee and Chen-Ning Yang received the 1957 Nobel Prize in Physics for their work on parity violation..."},
+  {"title": "Chen-Ning Yang - Wikipedia", "url": "https://en.wikipedia.org/...", "quick_summary": "Yang shared the Nobel Prize with Lee for proposing that parity is not conserved in weak interactions..."}
+]}]</div></div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-thk">🧠 Round 2 — LLM 继续思考</div>
+<div class="cnt">&lt;think&gt;
+The search results mention both Tsung-Dao Lee and Chen-Ning Yang winning the 1957 Nobel Prize. I should browse the Nobel Prize page for more precise details about their contribution, especially who was listed first and their specific discovery.
+&lt;/think&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-tool">🔧 Round 2 — Tool Call (浏览网页)</div>
+<div class="cnt">&lt;tool_call&gt;
+{"name": "browse_webpage", "arguments": {"url_list": ["https://nobelprize.org/..."]}}
+&lt;/tool_call&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-res">📄 Round 2 — 网页内容 (Handler 爬取+摘要)</div>
+<div class="cnt"><div class="hb">[{"url": "https://nobelprize.org/...", "information": [
+  {"page_number": 1, "page_summary": "The 1957 Nobel Prize in Physics was awarded jointly to Chen-Ning Yang and Tsung-Dao Lee for their penetrating investigation of the so-called parity laws which has led to important discoveries regarding the subatomic particles. They proposed that the weak force does not conserve parity, which was experimentally confirmed by Chien-Shiung Wu."}
+]}]</div></div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-thk">🧠 Round 3 — LLM 最终思考</div>
+<div class="cnt">&lt;think&gt;
+Now I have enough information. Chen-Ning Yang and Tsung-Dao Lee were jointly awarded the 1957 Nobel Prize. They were the first Chinese scientists (both born in China) to win the Nobel Prize in Physics. Their key contribution was the theoretical prediction that parity is not conserved in weak interactions.
+&lt;/think&gt;</div>
+</div></div>
+
+<div class="ei"><div class="ec">
+<div class="el l-ans">✅ Round 3 — 最终答案</div>
+<div class="cnt" style="color:var(--ok);font-weight:600">&lt;answer&gt;
+Chen-Ning Yang (杨振宁) and Tsung-Dao Lee (李政道) were the first Chinese scientists to win the Nobel Prize in Physics in 1957. Their key contribution was the theoretical discovery that parity is not conserved in weak interactions (parity violation).
+&lt;/answer&gt;</div>
+</div></div>
+
+</div>
+
+<div class="gf" style="margin-top:32px;border-color:var(--ac3)">
+<h4 style="color:var(--ac3);font-size:16px">🏆 奖励计算</h4>
+<p style="margin-top:12px">提取 &lt;answer&gt; 中的内容与 ground truth 对比：</p>
+<div class="fm" style="color:var(--ac3)">F1("Yang and Lee, parity violation", ground_truth) → reward = 0.85</div>
+<p>同一 prompt 的 16 条轨迹中，部分可能搜索失败或答案错误（reward≈0），部分找到正确答案（reward≈0.85）。<br>
+GRPO 对 reward=0.85 的轨迹赋予正 advantage，策略梯度强化这类成功的搜索行为。</p>
+</div>
+
+</div></section>
+
+<footer>
+<p>DeepResearcher — Multi-Turn Deep Research with GRPO Reinforcement Learning</p>
+<p style="margin-top:4px">Based on Search-R1 | verl framework | Qwen2.5-7B-Instruct</p>
+</footer>
+
+</body>
+</html>

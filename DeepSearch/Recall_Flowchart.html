@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ReCall 完整流程详解</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-alt: #334155;
+    --border: #475569;
+    --accent: #38bdf8;
+    --accent2: #a78bfa;
+    --accent3: #34d399;
+    --accent4: #fb923c;
+    --accent5: #f472b6;
+    --text: #e2e8f0;
+    --text-dim: #94a3b8;
+    --code-bg: #0d1117;
+    --success: #22c55e;
+    --error: #ef4444;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  .hero {
+    background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 50%, #042f2e 100%);
+    padding: 60px 40px 50px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .hero h1 { font-size: 2.8rem; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .hero p { color: var(--text-dim); font-size: 1.1rem; margin-top: 12px; }
+
+  /* ── Nav ── */
+  .nav { display: flex; justify-content: center; gap: 16px; padding: 20px; background: var(--card); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 100; }
+  .nav a { color: var(--accent); text-decoration: none; padding: 8px 20px; border-radius: 8px; transition: .2s; font-weight: 600; }
+  .nav a:hover { background: var(--card-alt); }
+
+  /* ── Container ── */
+  .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+
+  /* ── Section ── */
+  .section { margin-bottom: 60px; }
+  .section-title {
+    font-size: 1.8rem; font-weight: 700; margin-bottom: 24px; padding-bottom: 12px;
+    border-bottom: 2px solid var(--accent); display: inline-block;
+  }
+
+  /* ── Architecture Cards ── */
+  .arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-top: 20px; }
+  .arch-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px;
+    transition: transform .2s, box-shadow .2s;
+  }
+  .arch-card:hover { transform: translateY(-4px); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  .arch-card h3 { color: var(--accent); margin-bottom: 8px; font-size: 1.15rem; }
+  .arch-card .tag { display: inline-block; background: var(--accent); color: var(--bg); font-size: .75rem; padding: 2px 10px; border-radius: 20px; margin-bottom: 10px; font-weight: 700; }
+
+  /* ── Flowchart ── */
+  .flow { display: flex; flex-direction: column; align-items: center; gap: 0; margin-top: 30px; }
+  .flow-node {
+    background: var(--card); border: 2px solid var(--border); border-radius: 14px; padding: 22px 28px;
+    width: 100%; max-width: 860px; position: relative; transition: .2s;
+  }
+  .flow-node:hover { border-color: var(--accent); box-shadow: 0 0 20px rgba(56,189,248,.15); }
+  .flow-node h3 { font-size: 1.1rem; margin-bottom: 8px; }
+  .flow-node .step-num {
+    position: absolute; top: -14px; left: 24px;
+    background: var(--accent); color: var(--bg); font-weight: 800; font-size: .85rem;
+    padding: 2px 14px; border-radius: 20px;
+  }
+  .flow-node.decision { border-color: var(--accent4); background: linear-gradient(135deg, var(--card) 0%, #2d1f0f 100%); }
+  .flow-node.decision .step-num { background: var(--accent4); }
+  .flow-node.endpoint { border-color: var(--accent3); }
+  .flow-node.endpoint .step-num { background: var(--accent3); }
+  .flow-node.loop-start { border-color: var(--accent2); }
+  .flow-node.loop-start .step-num { background: var(--accent2); }
+
+  .flow-arrow {
+    width: 3px; height: 36px; background: var(--border); position: relative;
+  }
+  .flow-arrow::after {
+    content: '▼'; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+    color: var(--border); font-size: 14px;
+  }
+  .flow-arrow.yes-label::before { content: 'YES'; position: absolute; left: 16px; top: 6px; color: var(--success); font-weight: 700; font-size: .8rem; }
+  .flow-arrow.no-label::before { content: 'NO (break)'; position: absolute; left: 16px; top: 6px; color: var(--error); font-weight: 700; font-size: .8rem; }
+  .flow-arrow.loop-back::before { content: '↩ LOOP'; position: absolute; left: 16px; top: 6px; color: var(--accent2); font-weight: 700; font-size: .8rem; }
+
+  /* ── Code blocks ── */
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 20px; overflow-x: auto; font-size: .85rem; line-height: 1.6;
+    margin: 10px 0; font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  }
+  code { font-family: inherit; }
+  .kw { color: #c678dd; }
+  .str { color: #98c379; }
+  .cm { color: #5c6370; font-style: italic; }
+  .fn { color: #61afef; }
+  .tag-hl { color: #e06c75; font-weight: 700; }
+  .var { color: #e5c07b; }
+  .num { color: #d19a66; }
+
+  /* ── Example Section ── */
+  .example-step {
+    background: var(--card); border-left: 4px solid var(--accent); border-radius: 0 12px 12px 0;
+    padding: 20px 24px; margin: 16px 0;
+  }
+  .example-step h4 { color: var(--accent); margin-bottom: 8px; }
+  .example-step.round2 { border-left-color: var(--accent2); }
+  .example-step.round2 h4 { color: var(--accent2); }
+  .example-step.final { border-left-color: var(--accent3); }
+  .example-step.final h4 { color: var(--accent3); }
+
+  .prompt-block {
+    background: #0d1117; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 18px; margin: 8px 0; font-family: monospace; font-size: .82rem;
+    white-space: pre-wrap; word-break: break-all; line-height: 1.6; max-height: 400px; overflow-y: auto;
+  }
+  .prompt-block .sys { color: #f472b6; }
+  .prompt-block .usr { color: #38bdf8; }
+  .prompt-block .ast { color: #34d399; }
+  .prompt-block .think { color: #fbbf24; }
+  .prompt-block .tc { color: #fb923c; }
+  .prompt-block .tr { color: #a78bfa; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
+  .legend-color { width: 14px; height: 14px; border-radius: 3px; }
+
+  /* ── Detail Table ── */
+  .detail-table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  .detail-table th, .detail-table td { padding: 12px 16px; border: 1px solid var(--border); text-align: left; }
+  .detail-table th { background: var(--card-alt); color: var(--accent); font-weight: 700; }
+  .detail-table td { background: var(--card); }
+  .detail-table code { background: var(--code-bg); padding: 2px 6px; border-radius: 4px; font-size: .85rem; }
+
+  /* ── Info boxes ── */
+  .info-box { background: #172554; border: 1px solid #1e40af; border-radius: 10px; padding: 16px 20px; margin: 12px 0; }
+  .info-box.warn { background: #422006; border-color: #92400e; }
+  .info-box .label { font-weight: 700; margin-bottom: 4px; }
+  .info-box.warn .label { color: var(--accent4); }
+  .info-box .label { color: var(--accent); }
+
+  .method-sig { background: var(--code-bg); border-left: 3px solid var(--accent2); padding: 8px 16px; border-radius: 0 8px 8px 0; margin: 8px 0; font-family: monospace; font-size: .9rem; }
+
+  @media (max-width: 700px) {
+    .hero h1 { font-size: 1.8rem; }
+    .flow-node { padding: 16px; }
+    .container { padding: 20px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ════════════════ Hero ════════════════ -->
+<div class="hero">
+  <h1>ReCall 推理流程完整详解</h1>
+  <p>一个基于 LLM 的多轮工具调用 (Tool-Use) Agent 推理框架</p>
+</div>
+
+<div class="nav">
+  <a href="#arch">架构概览</a>
+  <a href="#methods">方法详解</a>
+  <a href="#flowchart">流程图</a>
+  <a href="#prompt-format">Prompt 格式</a>
+  <a href="#example">完整样例</a>
+</div>
+
+<div class="container">
+
+<!-- ════════════════ 1. Architecture ════════════════ -->
+<div class="section" id="arch">
+  <div class="section-title">一、架构概览</div>
+  <p style="margin-bottom:16px">ReCall 是一个 <strong>多轮工具调用 Agent</strong>，核心思想是让 LLM 在 ChatML 格式下进行 <em>思考 → 调用工具 → 获取结果 → 继续思考</em> 的循环，直到得出最终答案。</p>
+
+  <div class="arch-grid">
+    <div class="arch-card">
+      <span class="tag">组件</span>
+      <h3>🧠 LLM 推理服务 (model_url)</h3>
+      <p>接收 prompt 文本，生成续写。通过 <code>POST /generate</code> 接口调用，参数包括 <code>text</code>（完整 prompt）和 <code>sampling_params</code>（temperature=0.0, max_new_tokens=512）。</p>
+    </div>
+    <div class="arch-card">
+      <span class="tag">组件</span>
+      <h3>⚙️ 工具执行服务 (executor_url)</h3>
+      <p>接收 Python 函数调用字符串，在沙箱环境中执行。通过 <code>POST /execute</code> 接口调用，参数为 <code>env</code>（环境标识）和 <code>call</code>（Python 调用表达式）。</p>
+    </div>
+    <div class="arch-card">
+      <span class="tag">机制</span>
+      <h3>🔄 Retry 装饰器</h3>
+      <p><code>@retry(max=5, sleep=1)</code> 装饰 <code>run()</code> 方法。若整个运行过程中抛出任何异常（如网络错误），自动重试最多 5 次，每次间隔 1 秒。</p>
+    </div>
+    <div class="arch-card">
+      <span class="tag">机制</span>
+      <h3>💬 ChatML Prompt 管理</h3>
+      <p>使用 <code>&lt;|im_start|&gt;</code> / <code>&lt;|im_end|&gt;</code> 标记管理多角色对话。每轮工具调用结果以 <code>user</code> 角色注入，持续拼接构建完整上下文。</p>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 2. Method Details ════════════════ -->
+<div class="section" id="methods">
+  <div class="section-title">二、每个方法详解</div>
+
+  <!-- __init__ -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">__init__</span>(self, model_url, executor_url)</div>
+    <p>初始化两个服务端点地址。<code>model_url</code> 指向 LLM 推理服务（如 vLLM），<code>executor_url</code> 指向工具执行沙箱服务。</p>
+  </div>
+
+  <!-- init_prompt -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">init_prompt</span>(self, func_schemas, question) → str</div>
+    <p>构建初始 prompt，包含三部分并以 ChatML 格式拼接：</p>
+    <table class="detail-table">
+      <tr><th>部分</th><th>内容</th><th>作用</th></tr>
+      <tr>
+        <td>System Prompt</td>
+        <td><code>&lt;|im_start|&gt;system\n{system_prompt}&lt;|im_end|&gt;</code></td>
+        <td>注入工具 schema（JSON Schema 格式），指导模型使用 <code>&lt;think&gt;</code> 和 <code>&lt;tool_call&gt;</code> 标签</td>
+      </tr>
+      <tr>
+        <td>User Prompt</td>
+        <td><code>&lt;|im_start|&gt;user\n{question}&lt;|im_end|&gt;</code></td>
+        <td>注入用户问题</td>
+      </tr>
+      <tr>
+        <td>Assistant Prefix</td>
+        <td><code>&lt;|im_start|&gt;assistant\n&lt;think&gt;</code></td>
+        <td><strong>关键</strong>：预填 <code>&lt;think&gt;</code> 标签开头，强制模型先进行思考推理</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- cat_assistant_response -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">cat_assistant_response</span>(self, curr_prompt, assistant_response) → str</div>
+    <p>将模型生成的文本拼接到当前 prompt 后，并追加 <code>&lt;|im_end|&gt;</code> 结束标记。</p>
+    <pre>curr_prompt + assistant_response + "&lt;|im_end&gt;"</pre>
+    <div class="info-box">
+      <div class="label">ℹ️ 注意</div>
+      模型生成的文本可能包含：思考过程（<code>&lt;/think&gt;</code> 之前的内容）、工具调用（<code>&lt;tool_call&gt;...&lt;/tool_call&gt;</code>）、或最终答案（包含 <code>\boxed{}</code>）。
+    </div>
+  </div>
+
+  <!-- cat_tool_results -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">cat_tool_results</span>(self, curr_prompt, tool_calls, results) → str</div>
+    <p>将工具执行结果以 <code>user</code> 角色注入对话，并再次预填 <code>&lt;think&gt;</code> 引导模型继续思考：</p>
+    <pre><span class="tag-hl">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{tool_call_json}
+{execution_result}
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="tag-hl">&lt;|im_end|&gt;</span>
+<span class="tag-hl">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span></pre>
+    <div class="info-box warn">
+      <div class="label">⚠️ 设计要点</div>
+      工具结果使用 <code>user</code> 角色注入（而非 tool 角色），这是因为底层 LLM 的 tokenizer 使用 ChatML 格式，user 角色更通用。每个 <code>&lt;tool_response&gt;</code> 中同时保留了原始 tool_call JSON，便于模型理解上下文。
+    </div>
+  </div>
+
+  <!-- format_tool_call -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">format_tool_call</span>(self, tool_call_str: str) → str</div>
+    <p>将模型输出的 JSON 格式工具调用转换为 Python 可执行字符串：</p>
+    <pre><span class="cm">// 输入 (JSON)</span>
+{"name": "get_weather", "arguments": {"city": "Beijing", "date": "2025-04-01"}}
+
+<span class="cm">// 输出 (Python 调用字符串)</span>
+get_weather(city='Beijing', date='2025-04-01')</pre>
+    <p style="margin-top:8px"><strong>实现细节</strong>：使用 <code>json.loads</code> 解析 → 提取 <code>name</code> 和 <code>arguments</code> → 用 <code>repr()</code> 格式化每个参数值 → 拼接为 <code>func(k=v, ...)</code> 格式。解析失败时返回错误字符串。</p>
+  </div>
+
+  <!-- execute_tool_calls -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">execute_tool_calls</span>(self, env: str, tool_calls: List[str]) → List[str]</div>
+    <p>逐个执行工具调用（<strong>串行</strong>，非并行），每个调用流程：</p>
+    <ol style="margin-left:20px; margin-top:8px;">
+      <li><code>format_tool_call()</code> 转换为 Python 调用字符串</li>
+      <li>POST 到 <code>{executor_url}/execute</code>，body 为 <code>{"env": env, "call": call_str}</code>，超时 3 秒</li>
+      <li>解析响应中的 <code>result</code>、<code>output</code>、<code>error</code> 三个字段，拼接为结果字符串</li>
+      <li>异常处理：超时返回 <code>"error: execution timed out"</code>，其他异常返回异常信息</li>
+    </ol>
+  </div>
+
+  <!-- validate_tool_calls -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">validate_tool_calls</span>(self, output_str) → bool</div>
+    <p>验证模型输出中的 <code>&lt;tool_call&gt;</code> 标签是否合法：</p>
+    <ol style="margin-left:20px; margin-top:8px;">
+      <li><strong>数量匹配</strong>：开始标签 <code>&lt;tool_call&gt;</code> 和结束标签 <code>&lt;/tool_call&gt;</code> 数量必须相等</li>
+      <li><strong>顺序正确</strong>：每对标签中，开始标签的位置必须在结束标签之前（<code>start &lt; end</code>）</li>
+    </ol>
+  </div>
+
+  <!-- extract_tool_calls -->
+  <div class="arch-card" style="margin-bottom:16px">
+    <div class="method-sig"><span class="kw">def</span> <span class="fn">extract_tool_calls</span>(self, output_str) → List[str]</div>
+    <p>从模型输出中提取所有工具调用 JSON 字符串：</p>
+    <ol style="margin-left:20px; margin-top:8px;">
+      <li>先调用 <code>validate_tool_calls()</code>，校验失败则返回空列表</li>
+      <li>使用正则 <code>&lt;tool_call&gt;((?:(?!&lt;/tool_call&gt;).)*?)&lt;/tool_call&gt;</code> 提取每个标签内容</li>
+      <li>对每个匹配项 <code>.strip()</code> 去除首尾空白后返回</li>
+    </ol>
+    <div class="info-box">
+      <div class="label">ℹ️ 正则细节</div>
+      <code>(?:(?!&lt;/tool_call&gt;).)*</code> 是一个 <strong>tempered greedy token</strong>，它匹配任意字符但不越过 <code>&lt;/tool_call&gt;</code> 边界，确保不会跨标签匹配。配合 <code>re.DOTALL</code> 标志可匹配换行符。
+    </div>
+  </div>
+
+  <!-- run -->
+  <div class="arch-card" style="margin-bottom:16px; border-color: var(--accent3);">
+    <div class="method-sig"><span class="kw">@retry(max=5, sleep=1)</span><br><span class="kw">def</span> <span class="fn">run</span>(self, env, func_schemas, question) → str</div>
+    <p><strong>核心入口方法</strong>，编排完整的多轮工具调用推理循环。外层 <code>@retry</code> 处理异常重试，内层 <code>for</code> 循环最多执行 <strong>5 轮</strong>工具调用。返回值为完整的对话 prompt 字符串。</p>
+  </div>
+</div>
+
+<!-- ════════════════ 3. Flowchart ════════════════ -->
+<div class="section" id="flowchart">
+  <div class="section-title">三、完整流程图</div>
+
+  <div class="flow">
+    <!-- Step 0 -->
+    <div class="flow-node endpoint">
+      <span class="step-num">START</span>
+      <h3>🚀 调用入口: run(env, func_schemas, question)</h3>
+      <p>外层 <code>@retry(max=5, sleep=1)</code> 装饰器包裹，任何未捕获异常将触发重试。</p>
+      <table class="detail-table" style="margin-top:8px">
+        <tr><th>参数</th><th>说明</th><th>示例</th></tr>
+        <tr><td><code>env</code></td><td>执行环境标识符，传给 executor</td><td><code>"sandbox_001"</code></td></tr>
+        <tr><td><code>func_schemas</code></td><td>可用工具的 JSON Schema 描述</td><td><code>[{"name":"get_weather",...}]</code></td></tr>
+        <tr><td><code>question</code></td><td>用户的原始问题</td><td><code>"北京明天天气如何？"</code></td></tr>
+      </table>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 1 -->
+    <div class="flow-node">
+      <span class="step-num">STEP 1</span>
+      <h3>📝 init_prompt(func_schemas, question)</h3>
+      <p>构建初始 ChatML prompt = <strong>System</strong>(含工具 schema) + <strong>User</strong>(问题) + <strong>Assistant 前缀</strong>(<code>&lt;think&gt;</code>)</p>
+      <pre><span class="tag-hl">&lt;|im_start|&gt;system</span>
+In this environment you have access to a set of tools...
+```json
+[{func_schemas}]
+```
+...
+<span class="tag-hl">&lt;|im_end|&gt;</span>
+<span class="tag-hl">&lt;|im_start|&gt;user</span>
+{question}
+<span class="tag-hl">&lt;|im_end|&gt;</span>
+<span class="tag-hl">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span></pre>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2: Loop -->
+    <div class="flow-node loop-start">
+      <span class="step-num">LOOP</span>
+      <h3>🔁 进入循环 (最多 5 轮)</h3>
+      <p>每轮：调用 LLM → 提取工具调用 → 执行 → 注入结果 → 继续</p>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2a -->
+    <div class="flow-node">
+      <span class="step-num">2a</span>
+      <h3>🧠 调用 LLM 生成</h3>
+      <p><code>POST {model_url}/generate</code></p>
+      <pre><span class="cm">// 请求体</span>
+{
+  "text": curr_prompt,          <span class="cm">// 完整的当前对话</span>
+  "sampling_params": {
+    "temperature": 0.0,         <span class="cm">// 贪心解码，确保确定性</span>
+    "max_new_tokens": 512       <span class="cm">// 单轮最大生成 token 数</span>
+  }
+}</pre>
+      <p style="margin-top:8px">返回 <code>response['text']</code>：模型生成的续写文本（从 <code>&lt;think&gt;</code> 之后开始）。</p>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2b -->
+    <div class="flow-node">
+      <span class="step-num">2b</span>
+      <h3>📎 cat_assistant_response(curr_prompt, response['text'])</h3>
+      <p>将生成的文本拼接到 prompt 并关闭 assistant turn：</p>
+      <pre>curr_prompt = curr_prompt + response['text'] + "<span class="tag-hl">&lt;|im_end|&gt;</span>"</pre>
+      <div class="info-box">
+        <div class="label">ℹ️ 此时 response['text'] 可能的形态</div>
+        <strong>情况 A（需要调用工具）:</strong><br>
+        <code> 我需要查询天气信息。&lt;/think&gt; &lt;tool_call&gt;{"name":"get_weather",...}&lt;/tool_call&gt;</code><br><br>
+        <strong>情况 B（直接给出答案）:</strong><br>
+        <code> 根据已有信息...&lt;/think&gt; 答案是 \boxed{20°C}</code>
+      </div>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2c -->
+    <div class="flow-node">
+      <span class="step-num">2c</span>
+      <h3>🔍 extract_tool_calls(response['text'])</h3>
+      <p>从模型输出中提取工具调用：</p>
+      <ol style="margin-left:20px;">
+        <li><strong>validate_tool_calls()</strong>: 检查标签数量匹配 + 顺序正确</li>
+        <li><strong>正则提取</strong>: <code>/&lt;tool_call&gt;(...)&lt;/tool_call&gt;/gs</code></li>
+        <li>返回 JSON 字符串列表，如 <code>['{"name":"get_weather","arguments":{"city":"Beijing"}}']</code></li>
+      </ol>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2d: Decision -->
+    <div class="flow-node decision">
+      <span class="step-num">2d</span>
+      <h3>❓ len(tool_calls) == 0 ?</h3>
+      <p>如果没有提取到任何工具调用，说明模型已经给出最终答案（或生成格式不合法），跳出循环。</p>
+    </div>
+
+    <div class="flow-arrow no-label"></div>
+
+    <!-- Break -->
+    <div class="flow-node endpoint" style="max-width:400px">
+      <span class="step-num">END</span>
+      <h3>✅ break → return curr_prompt</h3>
+      <p>返回完整对话字符串，包含所有历史轮次和最终答案。</p>
+    </div>
+  </div>
+
+  <!-- Right branch: tool execution -->
+  <div style="max-width:860px; margin: -80px auto 0; padding-left: 460px;">
+    <div style="color:var(--success); font-weight:700; font-size:.85rem; margin-bottom:8px;">↓ YES (有工具调用)</div>
+  </div>
+
+  <div class="flow" style="margin-top: 0;">
+    <!-- Step 2e -->
+    <div class="flow-node">
+      <span class="step-num">2e</span>
+      <h3>⚙️ execute_tool_calls(env, tool_calls)</h3>
+      <p>逐个执行工具调用（串行）：</p>
+      <pre><span class="kw">for each</span> tool_call <span class="kw">in</span> tool_calls:
+  ① call_str = format_tool_call(tool_call)
+     <span class="cm">// JSON → Python: {"name":"f","arguments":{"x":1}} → f(x=1)</span>
+  ② POST {executor_url}/execute  body: {"env": env, "call": call_str}
+     <span class="cm">// 超时 3 秒</span>
+  ③ 解析响应: result / output / error 三个字段拼接
+  ④ 异常处理: Timeout → "error: execution timed out"</pre>
+    </div>
+
+    <div class="flow-arrow"></div>
+
+    <!-- Step 2f -->
+    <div class="flow-node">
+      <span class="step-num">2f</span>
+      <h3>📨 cat_tool_results(curr_prompt, tool_calls, results)</h3>
+      <p>将执行结果注入对话，构建新一轮 prompt：</p>
+      <pre>curr_prompt += "\n"
+  + "<span class="tag-hl">&lt;|im_start|&gt;user</span>\n"
+  + "<span class="tr">&lt;tool_response&gt;</span>{tool_call_json}\n{result}\n<span class="tr">&lt;/tool_response&gt;</span>\n"
+  + ... (多个工具结果依次拼接)
+  + "<span class="tag-hl">&lt;|im_end|&gt;</span>\n"
+  + "<span class="tag-hl">&lt;|im_start|&gt;assistant</span>\n"
+  + "<span class="think">&lt;think&gt;</span>"</pre>
+      <p style="margin-top:8px">注意：末尾再次预填 <code>&lt;think&gt;</code>，引导模型在下一轮继续先思考。</p>
+    </div>
+
+    <div class="flow-arrow loop-back"></div>
+
+    <div class="flow-node loop-start" style="max-width:400px">
+      <span class="step-num">↩</span>
+      <h3>回到 LOOP 顶部，开始下一轮</h3>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════ 4. Prompt Format ════════════════ -->
+<div class="section" id="prompt-format">
+  <div class="section-title">四、Prompt 格式可视化</div>
+  <p>下图展示了经过 2 轮工具调用后的完整 prompt 结构：</p>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-color" style="background:#f472b6"></div> System 消息</div>
+    <div class="legend-item"><div class="legend-color" style="background:#38bdf8"></div> User 消息</div>
+    <div class="legend-item"><div class="legend-color" style="background:#34d399"></div> Assistant 消息</div>
+    <div class="legend-item"><div class="legend-color" style="background:#fbbf24"></div> &lt;think&gt; 思考块</div>
+    <div class="legend-item"><div class="legend-color" style="background:#fb923c"></div> &lt;tool_call&gt; 工具调用</div>
+    <div class="legend-item"><div class="legend-color" style="background:#a78bfa"></div> &lt;tool_response&gt; 工具结果</div>
+  </div>
+
+  <div class="prompt-block"><span class="sys">&lt;|im_start|&gt;system</span>
+In this environment you have access to a set of tools...
+```json
+[{"name": "get_weather", "parameters": {...}}, ...]
+```
+For each function call, return a json object...
+<span class="sys">&lt;|im_end|&gt;</span>
+
+<span class="usr">&lt;|im_start|&gt;user</span>
+北京明天天气如何？如果气温超过25度，帮我查一下附近的游泳馆。
+<span class="usr">&lt;|im_end|&gt;</span>
+
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 用户想知道北京明天的天气，我需要先调用天气查询工具。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "get_weather", "arguments": {"city": "Beijing", "date": "2025-04-02"}}
+<span class="tc">&lt;/tool_call&gt;</span>
+<span class="ast">&lt;|im_end|&gt;</span>
+
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "get_weather", "arguments": {"city": "Beijing", "date": "2025-04-02"}}
+result:
+{"temperature": 28, "weather": "晴", "humidity": "45%"}
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 气温28度，超过25度，需要查询附近游泳馆。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "search_nearby", "arguments": {"location": "Beijing", "type": "swimming_pool"}}
+<span class="tc">&lt;/tool_call&gt;</span>
+<span class="ast">&lt;|im_end|&gt;</span>
+
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "search_nearby", "arguments": {"location": "Beijing", "type": "swimming_pool"}}
+result:
+[{"name": "奥体游泳馆", "distance": "2.3km"}, {"name": "水立方", "distance": "5.1km"}]
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 已获取天气和游泳馆信息，可以回答用户了。<span class="think">&lt;/think&gt;</span>
+北京明天（2025-04-02）天气晴朗，气温 \[ \boxed{28°C} \]，湿度45%。
+由于气温超过25度，为您推荐附近游泳馆：奥体游泳馆（2.3km）、水立方（5.1km）。
+<span class="ast">&lt;|im_end|&gt;</span></div>
+</div>
+
+<!-- ════════════════ 5. Complete Example ════════════════ -->
+<div class="section" id="example">
+  <div class="section-title">五、完整运行样例</div>
+
+  <div class="info-box" style="margin-bottom:20px">
+    <div class="label">📌 场景设定</div>
+    <p>用户问："计算 3 的 4 次方，然后判断结果是否为偶数。"<br>
+    可用工具：<code>power(base, exp)</code> 和 <code>is_even(number)</code>。</p>
+  </div>
+
+  <!-- Init -->
+  <div class="example-step">
+    <h4>Step 0: 初始化 ReCall</h4>
+<pre>recall = ReCall(
+    model_url="http://localhost:8000",
+    executor_url="http://localhost:9000"
+)
+
+func_schemas = json.dumps([
+    {
+        "name": "power",
+        "description": "计算 base 的 exp 次方",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "base": {"type": "number", "description": "底数"},
+                "exp": {"type": "number", "description": "指数"}
+            },
+            "required": ["base", "exp"]
+        }
+    },
+    {
+        "name": "is_even",
+        "description": "判断一个整数是否为偶数",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "number": {"type": "integer", "description": "待判断的整数"}
+            },
+            "required": ["number"]
+        }
+    }
+])
+
+result = recall.run(
+    env="sandbox_001",
+    func_schemas=func_schemas,
+    question="计算 3 的 4 次方，然后判断结果是否为偶数。"
+)</pre>
+  </div>
+
+  <!-- Step 1: init_prompt -->
+  <div class="example-step">
+    <h4>Step 1: init_prompt() — 构建初始 Prompt</h4>
+    <p>调用 <code>init_prompt(func_schemas, question)</code> 后，<code>curr_prompt</code> 为：</p>
+    <div class="prompt-block"><span class="sys">&lt;|im_start|&gt;system</span>
+In this environment you have access to a set of tools you can use to assist with the user query. You may perform multiple rounds of function calls. In each round, you can call one or more functions.
+
+Here are available functions in JSONSchema format:
+```json
+[{"name": "power", "description": "计算 base 的 exp 次方", "parameters": {"type": "object", "properties": {"base": {"type": "number"}, "exp": {"type": "number"}}, "required": ["base", "exp"]}}, {"name": "is_even", "description": "判断一个整数是否为偶数", "parameters": {"type": "object", "properties": {"number": {"type": "integer"}}, "required": ["number"]}}]
+```
+
+In your response, you need to first think about the reasoning process in the mind and then conduct function calling...
+Finally, if you have got the answer, enclose it within \boxed{} with latex format...
+
+For each function call, return a json object with function name and arguments within &lt;tool_call&gt;&lt;/tool_call&gt; XML tags:
+&lt;tool_call&gt;
+{"name": &lt;function-name&gt;, "arguments": &lt;args-json-object&gt;}
+&lt;/tool_call&gt;
+<span class="sys">&lt;|im_end|&gt;</span>
+<span class="usr">&lt;|im_start|&gt;user</span>
+计算 3 的 4 次方，然后判断结果是否为偶数。
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span></div>
+  </div>
+
+  <!-- Round 1 -->
+  <div class="example-step round2">
+    <h4>🔄 Round 1: LLM 生成 → 调用 power()</h4>
+
+    <p><strong>2a. LLM 生成的 response['text']：</strong></p>
+    <div class="prompt-block"> 用户要求计算 3 的 4 次方，然后判断结果是否为偶数。我需要先调用 power 函数计算 3^4。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "power", "arguments": {"base": 3, "exp": 4}}
+<span class="tc">&lt;/tool_call&gt;</span></div>
+
+    <p><strong>2b. cat_assistant_response()：</strong> 拼接 response + <code>&lt;|im_end|&gt;</code></p>
+
+    <p><strong>2c. extract_tool_calls()：</strong></p>
+    <pre>① validate_tool_calls(): 1个 &lt;tool_call&gt;, 1个 &lt;/tool_call&gt;, 位置正确 → True
+② 正则提取: ['{"name": "power", "arguments": {"base": 3, "exp": 4}}']</pre>
+
+    <p><strong>2d. len(tool_calls) = 1 ≠ 0</strong> → 不 break，继续执行工具</p>
+
+    <p><strong>2e. execute_tool_calls()：</strong></p>
+    <pre>① format_tool_call('{"name":"power","arguments":{"base":3,"exp":4}}')
+   → json.loads → name="power", arguments={"base":3,"exp":4}
+   → 拼接: "power(base=3, exp=4)"
+
+② POST http://localhost:9000/execute
+   body: {"env": "sandbox_001", "call": "power(base=3, exp=4)"}
+
+③ 响应: {"result": "81", "output": "", "error": ""}
+   → 拼接: "result: \n81"</pre>
+
+    <p><strong>2f. cat_tool_results()：</strong> 构建工具结果 prompt + 新的 <code>&lt;think&gt;</code> 前缀</p>
+    <div class="prompt-block"><span class="cm">... (前面的对话省略) ...</span>
+
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "power", "arguments": {"base": 3, "exp": 4}}
+result:
+81
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span></div>
+  </div>
+
+  <!-- Round 2 -->
+  <div class="example-step round2">
+    <h4>🔄 Round 2: LLM 生成 → 调用 is_even()</h4>
+
+    <p><strong>2a. LLM 生成的 response['text']：</strong></p>
+    <div class="prompt-block"> 3 的 4 次方等于 81。现在需要判断 81 是否为偶数，调用 is_even 函数。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "is_even", "arguments": {"number": 81}}
+<span class="tc">&lt;/tool_call&gt;</span></div>
+
+    <p><strong>2c. extract_tool_calls()：</strong> <code>['{"name": "is_even", "arguments": {"number": 81}}']</code></p>
+
+    <p><strong>2e. execute_tool_calls()：</strong></p>
+    <pre>format_tool_call → "is_even(number=81)"
+POST /execute → {"result": "False", "output": "", "error": ""}
+→ "result: \nFalse"</pre>
+
+    <p><strong>2f. cat_tool_results()：</strong></p>
+    <div class="prompt-block"><span class="cm">... (前面的对话省略) ...</span>
+
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "is_even", "arguments": {"number": 81}}
+result:
+False
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span></div>
+  </div>
+
+  <!-- Round 3: Final Answer -->
+  <div class="example-step final">
+    <h4>✅ Round 3: LLM 给出最终答案</h4>
+
+    <p><strong>2a. LLM 生成的 response['text']：</strong></p>
+    <div class="prompt-block"> 3 的 4 次方等于 81，81 不是偶数，是奇数。现在可以给出最终答案了。<span class="think">&lt;/think&gt;</span>
+3 的 4 次方等于 81，81 是奇数。
+
+最终结果：\[ \boxed{81 \text{ 是奇数}} \]</div>
+
+    <p><strong>2c. extract_tool_calls()：</strong> 没有 <code>&lt;tool_call&gt;</code> 标签 → 返回 <code>[]</code></p>
+    <p><strong>2d. len(tool_calls) == 0</strong> → <strong style="color:var(--success)">break! 退出循环</strong></p>
+  </div>
+
+  <!-- Final Return -->
+  <div class="example-step final">
+    <h4>📤 最终返回: return curr_prompt</h4>
+    <p>返回的 <code>curr_prompt</code> 包含完整的 3 轮对话记录：</p>
+    <div class="prompt-block"><span class="sys">&lt;|im_start|&gt;system</span>
+In this environment you have access to a set of tools...
+```json
+[{"name": "power", ...}, {"name": "is_even", ...}]
+```
+...
+<span class="sys">&lt;|im_end|&gt;</span>
+<span class="usr">&lt;|im_start|&gt;user</span>
+计算 3 的 4 次方，然后判断结果是否为偶数。
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 用户要求计算 3 的 4 次方...调用 power 函数。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "power", "arguments": {"base": 3, "exp": 4}}
+<span class="tc">&lt;/tool_call&gt;</span>
+<span class="ast">&lt;|im_end|&gt;</span>
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "power", "arguments": {"base": 3, "exp": 4}}
+result:
+81
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 3^4=81，需要判断是否为偶数。<span class="think">&lt;/think&gt;</span>
+<span class="tc">&lt;tool_call&gt;</span>
+{"name": "is_even", "arguments": {"number": 81}}
+<span class="tc">&lt;/tool_call&gt;</span>
+<span class="ast">&lt;|im_end|&gt;</span>
+<span class="usr">&lt;|im_start|&gt;user</span>
+<span class="tr">&lt;tool_response&gt;</span>{"name": "is_even", "arguments": {"number": 81}}
+result:
+False
+<span class="tr">&lt;/tool_response&gt;</span>
+<span class="usr">&lt;|im_end|&gt;</span>
+<span class="ast">&lt;|im_start|&gt;assistant</span>
+<span class="think">&lt;think&gt;</span> 81不是偶数，给出最终答案。<span class="think">&lt;/think&gt;</span>
+3 的 4 次方等于 81，81 是奇数。
+
+最终结果：\[ \boxed{81 \text{ 是奇数}} \]
+<span class="ast">&lt;|im_end|&gt;</span></div>
+  </div>
+
+  <!-- Summary Table -->
+  <div style="margin-top: 40px;">
+    <h3 style="color: var(--accent); margin-bottom: 16px;">📊 本次运行总结</h3>
+    <table class="detail-table">
+      <tr><th>指标</th><th>值</th></tr>
+      <tr><td>总循环轮数</td><td>3 轮（2 轮工具调用 + 1 轮最终回答）</td></tr>
+      <tr><td>LLM 调用次数</td><td>3 次 POST /generate</td></tr>
+      <tr><td>工具执行次数</td><td>2 次 POST /execute</td></tr>
+      <tr><td>工具调用序列</td><td><code>power(base=3, exp=4)</code> → <code>is_even(number=81)</code></td></tr>
+      <tr><td>最终答案</td><td><code>\boxed{81 \text{ 是奇数}}</code></td></tr>
+      <tr><td>Retry 触发</td><td>0 次（运行正常，无异常）</td></tr>
+    </table>
+  </div>
+
+  <!-- Key Design Decisions -->
+  <div style="margin-top: 40px;">
+    <h3 style="color: var(--accent2); margin-bottom: 16px;">🔑 关键设计决策</h3>
+    <div class="arch-grid">
+      <div class="arch-card">
+        <h3>预填 &lt;think&gt; 标签</h3>
+        <p>每轮 prompt 末尾都预填 <code>&lt;think&gt;</code>，<strong>强制模型先进行思考推理</strong>再决定是否调用工具。这是 Chain-of-Thought 与 Tool-Use 结合的关键。</p>
+      </div>
+      <div class="arch-card">
+        <h3>工具结果以 user 角色注入</h3>
+        <p>使用 <code>&lt;|im_start|&gt;user</code> 而非专门的 tool 角色，保持 ChatML 格式的通用性。在 <code>&lt;tool_response&gt;</code> 标签内同时保留原始调用 JSON。</p>
+      </div>
+      <div class="arch-card">
+        <h3>双层容错机制</h3>
+        <p><strong>外层</strong>：<code>@retry(max=5)</code> 处理网络异常等不可预期错误。<br><strong>内层</strong>：<code>for _ in range(5)</code> 限制最大工具调用轮数，防止无限循环。</p>
+      </div>
+      <div class="arch-card">
+        <h3>贪心解码 + 确定性</h3>
+        <p><code>temperature=0.0</code> 确保每次生成是确定性的，适合工具调用场景（需要精确的 JSON 格式输出）。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<footer style="text-align:center; padding:30px; color:var(--text-dim); border-top:1px solid var(--border); font-size:.85rem;">
+  ReCall Flow Diagram — Generated from <code>re_call/inference/re_call.py</code>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ARL-Arena 强化学习优势估计方法详解</title>
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
+            svg: { fontCache: 'global' }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" async></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --accent: #38bdf8;
+            --accent2: #a78bfa;
+            --accent3: #34d399;
+            --text: #e2e8f0;
+            --text-dim: #94a3b8;
+            --code-bg: #0d1117;
+            --tag-bg: #1e3a5f;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.8;
+            padding: 0;
+        }
+        .hero {
+            background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 50%, #1a1040 100%);
+            padding: 60px 40px;
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+        }
+        .hero h1 {
+            font-size: 2.6em;
+            background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent3));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 12px;
+        }
+        .hero p { color: var(--text-dim); font-size: 1.15em; }
+        .container { max-width: 1100px; margin: 0 auto; padding: 40px 24px; }
+
+        /* Navigation */
+        .nav-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 10px;
+            margin-bottom: 48px;
+        }
+        .nav-item {
+            display: block;
+            padding: 12px 16px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 0.92em;
+            transition: all .2s;
+        }
+        .nav-item:hover { background: var(--tag-bg); border-color: var(--accent); transform: translateY(-2px); }
+        .nav-item .num { color: var(--accent2); margin-right: 6px; }
+
+        /* Method Cards */
+        .method {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 36px 40px;
+            margin-bottom: 36px;
+            transition: border-color .3s;
+        }
+        .method:hover { border-color: var(--accent); }
+        .method-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .method-num {
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            color: #fff;
+            font-weight: 800;
+            font-size: 1.1em;
+            width: 42px; height: 42px;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+        .method h2 { font-size: 1.55em; color: #fff; }
+        .method-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+        .tag {
+            background: var(--tag-bg);
+            color: var(--accent);
+            padding: 3px 12px;
+            border-radius: 20px;
+            font-size: 0.78em;
+            font-weight: 600;
+            border: 1px solid rgba(56,189,248,.25);
+        }
+        .tag.green { background: #064e3b; color: var(--accent3); border-color: rgba(52,211,153,.25); }
+        .tag.purple { background: #2e1065; color: var(--accent2); border-color: rgba(167,139,250,.25); }
+
+        .desc { color: var(--text-dim); margin-bottom: 18px; font-size: 1.02em; }
+        .paper-link {
+            color: var(--accent);
+            text-decoration: none;
+            font-size: 0.9em;
+            border-bottom: 1px dashed var(--accent);
+        }
+        .paper-link:hover { border-bottom-style: solid; }
+
+        h3 {
+            color: var(--accent3);
+            font-size: 1.12em;
+            margin: 24px 0 12px 0;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .formula-box {
+            background: var(--code-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px 24px;
+            margin: 14px 0;
+            overflow-x: auto;
+            font-size: 1.05em;
+        }
+
+        pre {
+            background: var(--code-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 18px 22px;
+            overflow-x: auto;
+            font-size: 0.88em;
+            line-height: 1.65;
+            color: #c9d1d9;
+            margin: 14px 0;
+        }
+        code { font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace; }
+        .kw { color: #ff7b72; }
+        .fn { color: #d2a8ff; }
+        .str { color: #a5d6ff; }
+        .cm { color: #8b949e; }
+        .num { color: #79c0ff; }
+        .var { color: #ffa657; }
+
+        .steps { padding-left: 0; list-style: none; counter-reset: step; }
+        .steps li {
+            counter-increment: step;
+            padding: 8px 0 8px 36px;
+            position: relative;
+            color: var(--text);
+        }
+        .steps li::before {
+            content: counter(step);
+            position: absolute;
+            left: 0; top: 8px;
+            width: 24px; height: 24px;
+            background: var(--tag-bg);
+            color: var(--accent);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.78em;
+            font-weight: 700;
+        }
+
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 0.92em;
+        }
+        .comparison-table th, .comparison-table td {
+            padding: 12px 16px;
+            border: 1px solid var(--border);
+            text-align: left;
+        }
+        .comparison-table th {
+            background: var(--tag-bg);
+            color: var(--accent);
+            font-weight: 700;
+        }
+        .comparison-table tr:nth-child(even) td { background: rgba(30,41,59,.5); }
+        .comparison-table td:first-child { font-weight: 600; color: #fff; }
+
+        .key-diff {
+            background: rgba(56,189,248,.08);
+            border-left: 3px solid var(--accent);
+            padding: 14px 18px;
+            border-radius: 0 8px 8px 0;
+            margin: 14px 0;
+            font-size: 0.95em;
+        }
+
+        footer {
+            text-align: center;
+            padding: 40px;
+            color: var(--text-dim);
+            font-size: 0.85em;
+            border-top: 1px solid var(--border);
+        }
+
+        @media (max-width: 768px) {
+            .hero { padding: 36px 20px; }
+            .hero h1 { font-size: 1.8em; }
+            .method { padding: 24px 20px; }
+            .method-header { flex-direction: column; align-items: flex-start; }
+            .method-tags { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="hero">
+    <h1>ARL-Arena 强化学习优势估计方法</h1>
+    <p>Advantage Estimation Methods — 公式推导、实现细节与代码解析</p>
+</div>
+
+<div class="container">
+
+<!-- Navigation -->
+<div class="nav-grid">
+    <a class="nav-item" href="#gae"><span class="num">1</span> GAE</a>
+    <a class="nav-item" href="#grpo"><span class="num">2</span> GRPO</a>
+    <a class="nav-item" href="#rpp"><span class="num">3</span> REINFORCE++</a>
+    <a class="nav-item" href="#rpp-bl"><span class="num">4</span> REINFORCE++ Baseline</a>
+    <a class="nav-item" href="#remax"><span class="num">5</span> ReMax</a>
+    <a class="nav-item" href="#rloo"><span class="num">6</span> RLOO</a>
+    <a class="nav-item" href="#grpo-passk"><span class="num">7</span> GRPO Pass@k</a>
+    <a class="nav-item" href="#gigpo"><span class="num">8</span> GiGPO</a>
+    <a class="nav-item" href="#empg"><span class="num">9</span> EMPG</a>
+    <a class="nav-item" href="#aepo"><span class="num">10</span> AEPO</a>
+    <a class="nav-item" href="#gspo"><span class="num">11</span> GSPO</a>
+    <a class="nav-item" href="#sapo"><span class="num">12</span> SAPO</a>
+    <a class="nav-item" href="#vgrpo"><span class="num">13</span> Vanilla GRPO</a>
+    <a class="nav-item" href="#dapo"><span class="num">14</span> DAPO</a>
+    <a class="nav-item" href="#cispo"><span class="num">15</span> CISPO</a>
+    <a class="nav-item" href="#drgrpo"><span class="num">16</span> Dr.GRPO</a>
+    <a class="nav-item" href="#sampo"><span class="num">17</span> SAMPO</a>
+</div>
+
+<!-- ===================== 1. GAE ===================== -->
+<div class="method" id="gae">
+    <div class="method-header">
+        <div class="method-num">1</div>
+        <h2>GAE — Generalized Advantage Estimation</h2>
+        <div class="method-tags">
+            <span class="tag">基于值函数</span>
+            <span class="tag green">需要 Critic</span>
+        </div>
+    </div>
+    <p class="desc">
+        GAE 是经典的 PPO 优势估计方法，通过 TD 残差的指数加权平均来平衡偏差-方差权衡。
+        <a class="paper-link" href="https://arxiv.org/abs/1506.02438" target="_blank">arXiv:1506.02438</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>TD 残差 (Temporal Difference Error):</strong></p>
+        $$ \delta_t = r_t + \gamma V(s_{t+1}) - V(s_t) $$
+        <p style="margin-top:16px"><strong>GAE 优势估计:</strong></p>
+        $$ \hat{A}_t^{\text{GAE}(\gamma,\lambda)} = \sum_{l=0}^{T-t} (\gamma\lambda)^l \delta_{t+l} $$
+        <p style="margin-top:16px"><strong>回报:</strong></p>
+        $$ G_t = \hat{A}_t + V(s_t) $$
+        <p style="margin-top:16px"><strong>优势白化 (Whitening):</strong></p>
+        $$ \hat{A}_t \leftarrow \frac{\hat{A}_t - \mu(\hat{A})}{\sigma(\hat{A})} $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>从序列末尾向前逆向遍历每个 token 位置 $t$</li>
+        <li>计算 TD 残差: $\delta_t = r_t + \gamma \cdot V_{t+1} - V_t$</li>
+        <li>累积 GAE: $\text{lastgaelam} = \delta_t + \gamma \lambda \cdot \text{lastgaelam}$</li>
+        <li>使用 response_mask 在 EOS 后重置累积值</li>
+        <li>回报 = 优势 + 值函数预测值</li>
+        <li>对优势进行 masked whitening 标准化</li>
+    </ol>
+
+    <h3>伪代码</h3>
+    <pre><code><span class="kw">for</span> t <span class="kw">in</span> <span class="fn">reversed</span>(<span class="fn">range</span>(gen_len)):
+    delta = rewards[:, t] + gamma * nextvalues - values[:, t]
+    lastgaelam = delta + gamma * lam * lastgaelam
+    <span class="cm"># 在 EOS token 之后重置</span>
+    nextvalues = values[:, t] * mask[:, t]
+    lastgaelam = lastgaelam * mask[:, t]
+
+advantages = <span class="fn">stack</span>(advantages_reversed[::-1])
+returns = advantages + values
+advantages = <span class="fn">masked_whiten</span>(advantages, mask)</code></pre>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 唯一需要训练 Critic（值函数网络）的方法。$\lambda=0$ 退化为单步 TD，$\lambda=1$ 退化为蒙特卡洛估计。
+    </div>
+</div>
+
+<!-- ===================== 2. GRPO ===================== -->
+<div class="method" id="grpo">
+    <div class="method-header">
+        <div class="method-num">2</div>
+        <h2>GRPO — Group Relative Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag purple">组内归一化</span>
+        </div>
+    </div>
+    <p class="desc">
+        GRPO 无需值函数网络，通过同一 prompt 下多个采样的组内相对奖励来估计优势。
+        <a class="paper-link" href="https://arxiv.org/abs/2402.03300" target="_blank">DeepSeek-Math</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>组内奖励归一化:</strong></p>
+        $$ \hat{A}_i = \frac{R_i - \mu_g}{\sigma_g + \epsilon} $$
+        <p>其中 $\mu_g = \frac{1}{G}\sum_{j \in \text{group}} R_j$，$\sigma_g = \text{std}(\{R_j\}_{j \in \text{group}})$，$G$ 为同一 prompt 下采样数量。</p>
+        <p style="margin-top:12px"><strong>Token 级优势:</strong> 将标量优势广播到该 response 的所有 token 上，并乘以 response_mask。</p>
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>将 token 级奖励按 response 求和得到 episode 分数: $R_i = \sum_t r_{i,t}$</li>
+        <li>按 prompt uid 分组，计算每组的均值 $\mu_g$ 和标准差 $\sigma_g$</li>
+        <li>若组内只有 1 个样本，设 $\mu_g=0, \sigma_g=1$（跳过归一化）</li>
+        <li>归一化: $\hat{A}_i = (R_i - \mu_g) / (\sigma_g + \epsilon)$</li>
+        <li>广播到 token 维度并乘以 response_mask</li>
+    </ol>
+
+    <h3>伪代码</h3>
+    <pre><code>scores = token_level_rewards.<span class="fn">sum</span>(dim=-<span class="num">1</span>)  <span class="cm"># (bs,)</span>
+<span class="kw">for</span> idx <span class="kw">in</span> groups:
+    mu = <span class="fn">mean</span>(scores[group])
+    std = <span class="fn">std</span>(scores[group])
+<span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(bsz):
+    scores[i] = (scores[i] - mu[group_of_i]) / (std[group_of_i] + eps)
+advantages = scores.<span class="fn">unsqueeze</span>(-<span class="num">1</span>) * response_mask</code></pre>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 无需 Critic 网络，显著降低内存开销。优势仅在同一 prompt 的采样组内计算，需要 $G \geq 2$ 个采样。
+    </div>
+</div>
+
+<!-- ===================== 3. REINFORCE++ ===================== -->
+<div class="method" id="rpp">
+    <div class="method-header">
+        <div class="method-num">3</div>
+        <h2>REINFORCE++ </h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag green">折扣回报</span>
+        </div>
+    </div>
+    <p class="desc">
+        REINFORCE++ 使用折扣回报与全局白化相结合来估计优势。
+        <a class="paper-link" href="https://arxiv.org/abs/2501.03262" target="_blank">arXiv:2501.03262</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>折扣回报 (Discounted Return):</strong></p>
+        $$ G_t = \sum_{k=0}^{T-t} \gamma^k r_{t+k} $$
+        <p style="margin-top:12px"><strong>优势估计 (全局白化):</strong></p>
+        $$ \hat{A}_t = \frac{G_t - \mu(G)}{\sigma(G)} $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>从末尾向前计算折扣累积回报 $G_t = r_t + \gamma \cdot G_{t+1}$</li>
+        <li>在 EOS 之后重置 running_return（乘以 response_mask）</li>
+        <li>对所有 token 的回报进行 masked whitening（全局均值/标准差归一化）</li>
+        <li>乘以 response_mask 得到最终优势</li>
+    </ol>
+
+    <h3>伪代码</h3>
+    <pre><code>returns = <span class="fn">zeros_like</span>(rewards)
+running_return = <span class="num">0</span>
+<span class="kw">for</span> t <span class="kw">in</span> <span class="fn">reversed</span>(<span class="fn">range</span>(T)):
+    running_return = rewards[:, t] + gamma * running_return
+    returns[:, t] = running_return
+    running_return *= mask[:, t]  <span class="cm"># EOS 后重置</span>
+advantages = <span class="fn">masked_whiten</span>(returns, mask) * mask</code></pre>
+</div>
+
+<!-- ===================== 4. REINFORCE++ Baseline ===================== -->
+<div class="method" id="rpp-bl">
+    <div class="method-header">
+        <div class="method-num">4</div>
+        <h2>REINFORCE++ Baseline</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag purple">组内基线</span>
+        </div>
+    </div>
+    <p class="desc">
+        在 REINFORCE++ 基础上引入组内均值作为 baseline，再进行全局白化。
+        <a class="paper-link" href="https://arxiv.org/abs/2501.03262" target="_blank">arXiv:2501.03262</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>组内基线减除:</strong></p>
+        $$ \tilde{R}_i = R_i - \bar{R}_g, \quad \bar{R}_g = \frac{1}{G}\sum_{j \in \text{group}} R_j $$
+        <p style="margin-top:12px"><strong>优势 (广播到 token + 白化):</strong></p>
+        $$ \hat{A}_t = \text{whiten}(\tilde{R}_i \cdot \mathbf{1}_{T} \odot \text{mask}) $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>计算每个 response 的总分: $R_i = \sum_t r_{i,t}$</li>
+        <li>按 prompt uid 分组，计算组内均值 $\bar{R}_g$</li>
+        <li>减去 baseline: $\tilde{R}_i = R_i - \bar{R}_g$</li>
+        <li>广播到 token 维度，乘以 response_mask</li>
+        <li>进行 masked whitening</li>
+    </ol>
+</div>
+
+<!-- ===================== 5. ReMax ===================== -->
+<div class="method" id="remax">
+    <div class="method-header">
+        <div class="method-num">5</div>
+        <h2>ReMax</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag green">贪心基线</span>
+        </div>
+    </div>
+    <p class="desc">
+        ReMax 使用贪心解码得到的奖励作为 baseline，无需训练额外网络。
+        <a class="paper-link" href="https://arxiv.org/abs/2310.10505" target="_blank">arXiv:2310.10505</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>回报 (反向累积和):</strong></p>
+        $$ G_t = \sum_{k=t}^{T} r_k $$
+        <p style="margin-top:12px"><strong>优势 (减去贪心 baseline):</strong></p>
+        $$ \hat{A}_t = G_t - R^{\text{greedy}} $$
+        <p>$R^{\text{greedy}}$ 是对同一 prompt 使用贪心解码得到的 response 的总奖励。</p>
+    </div>
+
+    <h3>伪代码</h3>
+    <pre><code><span class="cm"># returns: 从右到左的累积和</span>
+returns = (rewards * mask).<span class="fn">flip</span>([-<span class="num">1</span>]).<span class="fn">cumsum</span>(-<span class="num">1</span>).<span class="fn">flip</span>([-<span class="num">1</span>])
+advantages = returns - reward_baselines.<span class="fn">unsqueeze</span>(-<span class="num">1</span>) * mask</code></pre>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 需要额外一次贪心解码来获取 $R^{\text{greedy}}$，但无需训练 Critic。简单高效。
+    </div>
+</div>
+
+<!-- ===================== 6. RLOO ===================== -->
+<div class="method" id="rloo">
+    <div class="method-header">
+        <div class="method-num">6</div>
+        <h2>RLOO — REINFORCE Leave-One-Out</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag purple">留一法基线</span>
+        </div>
+    </div>
+    <p class="desc">
+        RLOO 使用留一法估计 baseline：对每个样本，用组内其他所有样本的均值作为其 baseline。
+        <a class="paper-link" href="https://arxiv.org/abs/2402.14740" target="_blank">arXiv:2402.14740</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>留一法 baseline:</strong></p>
+        $$ b_i = \frac{1}{G-1} \sum_{j \neq i, j \in \text{group}} R_j $$
+        <p style="margin-top:12px"><strong>等价变换为:</strong></p>
+        $$ \hat{A}_i = R_i - b_i = \frac{G}{G-1} \left( R_i - \bar{R}_g \right) $$
+        <p>其中 $\bar{R}_g$ 是组内全部样本均值，$G$ 是组大小。</p>
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>计算每个 response 的总分 $R_i$</li>
+        <li>按 prompt uid 分组，计算组均值 $\bar{R}_g$</li>
+        <li>对每个样本: $\hat{A}_i = R_i \cdot \frac{G}{G-1} - \bar{R}_g \cdot \frac{G}{G-1}$</li>
+        <li>广播到 token 维度，乘以 response_mask</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>与 GRPO 的区别:</strong> RLOO 使用留一法均值（排除自身）作为 baseline，缩放因子为 $G/(G-1)$，而非像 GRPO 那样除以标准差。当 $G$ 较大时两者近似。
+    </div>
+</div>
+
+<!-- ===================== 7. GRPO Pass@k ===================== -->
+<div class="method" id="grpo-passk">
+    <div class="method-header">
+        <div class="method-num">7</div>
+        <h2>GRPO Pass@k</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag green">稀疏梯度</span>
+        </div>
+    </div>
+    <p class="desc">
+        GRPO Pass@k 只给组内最优 response 赋予非零优势，实现稀疏梯度更新。
+        <a class="paper-link" href="https://arxiv.org/abs/2503.19595" target="_blank">arXiv:2503.19595</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>仅最优 response 获得正优势:</strong></p>
+        $$ \hat{A}_{\text{best}} = R_{\max} - R_{\text{2nd\_max}} $$
+        $$ \hat{A}_{i \neq \text{best}} = 0 $$
+        <p style="margin-top:12px"><strong>可选标准差归一化:</strong></p>
+        $$ \hat{A}_{\text{best}} = \frac{R_{\max} - R_{\text{2nd\_max}}}{\sigma_g + \epsilon} $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>按 uid 分组，每组至少需要 2 个样本</li>
+        <li>在组内找到 top-2 奖励: $R_{\max}$ 和 $R_{\text{2nd\_max}}$</li>
+        <li>仅最优样本获得优势 $R_{\max} - R_{\text{2nd\_max}}$，其余为 0</li>
+        <li>（可选）除以组内标准差</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 极度稀疏的梯度信号，只强化最优 response。适合 pass@k 指标优化场景。
+    </div>
+</div>
+
+<!-- ===================== 8. GiGPO ===================== -->
+<div class="method" id="gigpo">
+    <div class="method-header">
+        <div class="method-num">8</div>
+        <h2>GiGPO — Group-in-Group Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag purple">多轮 Agent</span>
+            <span class="tag green">双层优势</span>
+        </div>
+    </div>
+    <p class="desc">
+        GiGPO 专为多轮 Agent 交互设计，融合了 Episode 级和 Step 级两种粒度的优势估计。
+        <a class="paper-link" href="https://arxiv.org/abs/2505.10978" target="_blank">arXiv:2505.10978</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>Episode 级优势 (Eq.3):</strong></p>
+        $$ \hat{A}_i^{\text{episode}} = R_i - \mu_g \quad \text{或} \quad \frac{R_i - \mu_g}{\sigma_g + \epsilon} $$
+
+        <p style="margin-top:16px"><strong>Anchor State 分组 (Eq.6):</strong> 基于观察状态 (anchor_obs) 对 step 进行分组</p>
+        
+        <p style="margin-top:16px"><strong>Step 级优势 (Eq.7):</strong></p>
+        $$ \hat{A}_i^{\text{step}} = \frac{G_i^{\text{step}} - \mu_s}{\sigma_s + \epsilon} $$
+        <p>$G_i^{\text{step}}$ 为 step 的折扣回报，$\mu_s, \sigma_s$ 为 anchor-state 组内统计量。</p>
+
+        <p style="margin-top:16px"><strong>联合优势 (Eq.8):</strong></p>
+        $$ \hat{A}_i = \hat{A}_i^{\text{episode}} + w \cdot \hat{A}_i^{\text{step}} $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>计算 episode 级别组内归一化优势（同 GRPO）</li>
+        <li>基于 anchor observation 对 step 进行相似度分组</li>
+        <li>在 step 组内计算折扣回报的归一化优势</li>
+        <li>将 episode 级优势与加权 step 级优势相加</li>
+    </ol>
+
+    <h3>伪代码</h3>
+    <pre><code><span class="cm"># Episode 级优势 (同 GRPO)</span>
+episode_adv = <span class="fn">episode_norm_reward</span>(rewards, mask, index, traj_index)
+
+<span class="cm"># Step 级分组 (基于观察相似度)</span>
+step_groups = <span class="fn">build_step_group</span>(anchor_obs, index, similarity_thresh)
+
+<span class="cm"># Step 级优势</span>
+step_adv = <span class="fn">step_norm_reward</span>(step_rewards, mask, step_groups)
+
+<span class="cm"># 联合优势</span>
+advantages = episode_adv + step_advantage_w * step_adv</code></pre>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 两层优势信号：episode 级捕获全局表现，step 级提供细粒度的过程奖励。特别适合多轮交互式 Agent 训练。
+    </div>
+</div>
+
+<!-- ===================== 9. EMPG ===================== -->
+<div class="method" id="empg">
+    <div class="method-header">
+        <div class="method-num">9</div>
+        <h2>EMPG — Entropy-Modulated Policy Gradient</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO</span>
+            <span class="tag purple">熵调节</span>
+        </div>
+    </div>
+    <p class="desc">
+        EMPG 在 GRPO 优势的基础上，利用策略的熵信息来调节梯度强度和引入前瞻性奖励。
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>序列级平均熵与归一化 (Eq.12):</strong></p>
+        $$ \bar{H}_i = \frac{\sum_t H_{i,t} \cdot m_{i,t}}{\sum_t m_{i,t}}, \quad \hat{H}_i = \frac{\bar{H}_i - \min(\bar{H})}{\max(\bar{H}) - \min(\bar{H}) + \epsilon} $$
+
+        <p style="margin-top:16px"><strong>自校准梯度缩放 $g(\hat{H})$ (Eq.10):</strong></p>
+        $$ g(\hat{H}_i) = \frac{e^{-k \hat{H}_i}}{\text{mean}(e^{-k \hat{H}})} $$
+        <p>低熵（模型更确定）时梯度权重更大。</p>
+
+        <p style="margin-top:16px"><strong>未来清晰度奖励 $f(\hat{H})$ (Eq.11):</strong></p>
+        $$ f(\hat{H}_i) = e^{-k_f \hat{H}_i} $$
+
+        <p style="margin-top:16px"><strong>调节后的优势 (Eq.8):</strong></p>
+        $$ \hat{A}_i^{\text{EMPG}} = g(\hat{H}_i) \cdot \hat{A}_i^{\text{GRPO}} + \zeta \cdot f(\hat{H}_{i+1}) $$
+    </div>
+
+    <h3>实现步骤</h3>
+    <ol class="steps">
+        <li>首先计算标准 GRPO 优势</li>
+        <li>从模型输出中获取 token 级熵 $H_{i,t}$</li>
+        <li>计算序列级平均熵，并进行 batch 级 min-max 归一化</li>
+        <li>计算自校准梯度缩放 $g(\hat{H})$ 和未来清晰度 $f(\hat{H})$</li>
+        <li>按 trajectory 组织步骤，找到每步的下一步 $f(\hat{H}_{i+1})$</li>
+        <li>最终优势 = $g(\hat{H}) \cdot A^{\text{GRPO}} + \zeta \cdot f(\hat{H}_{\text{next}})$</li>
+        <li>中心化：减去 batch 均值</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 当模型对某个输出很"确定"（低熵）时给予更强的梯度信号；同时引入下一步的"清晰度"作为前瞻奖励，鼓励产生能带来更清晰后续状态的 action。
+    </div>
+</div>
+
+<!-- ===================== 10. AEPO ===================== -->
+<div class="method" id="aepo">
+    <div class="method-header">
+        <div class="method-num">10</div>
+        <h2>AEPO — Adaptive Entropy Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO 优势</span>
+            <span class="tag green">熵自适应 Clip</span>
+        </div>
+    </div>
+    <p class="desc">
+        AEPO 使用 GRPO 计算优势，但在策略损失中引入基于熵的自适应 clipping 机制。
+        <a class="paper-link" href="https://arxiv.org/abs/2510.14545" target="_blank">arXiv:2510.14545 (ARPO)</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势计算:</strong> 同 GRPO</p>
+        <p style="margin-top:16px"><strong>熵归一化:</strong></p>
+        $$ \hat{e}_t = \frac{H_t - \mu(H)}{\sigma(H)} $$
+
+        <p style="margin-top:16px"><strong>熵调节优势:</strong></p>
+        $$ \tilde{A}_t = A_t \cdot (1 + 0.2 \cdot \hat{e}_t) $$
+
+        <p style="margin-top:16px"><strong>自适应 Clip 上界:</strong></p>
+        $$ \text{upper}_t = \begin{cases} \frac{1+\epsilon_{\text{high}}}{r_t} \cdot r_t & \text{if } \hat{e}_t > 0 \text{ (高熵)} \\ (1+\epsilon_{\text{high}}) & \text{if } \hat{e}_t \leq 0 \text{ (低熵, detach)} \end{cases} $$
+
+        <p style="margin-top:16px"><strong>策略损失:</strong></p>
+        $$ L = -\min\left(\tilde{A}_t \cdot r_t,\; \tilde{A}_t \cdot \text{clip}(r_t, 1-\epsilon_{\text{low}}, \text{upper}_t)\right) $$
+    </div>
+
+    <h3>实现要点</h3>
+    <ol class="steps">
+        <li>优势来自 GRPO（组内均值-标准差归一化）</li>
+        <li>token 级熵归一化后调节优势大小</li>
+        <li>高熵 token：clip 上界与当前 ratio 动态关联（允许更大更新）</li>
+        <li>低熵 token：ratio 被 detach，clip 上界为常数（限制更新幅度）</li>
+        <li>配合 dual-clip PPO 的下界 $c$ 处理负优势</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 高熵 token 允许更激进的策略更新；低熵 token（模型已确信的选择）限制更新幅度，防止遗忘。
+    </div>
+</div>
+
+<!-- ===================== 11. GSPO ===================== -->
+<div class="method" id="gspo">
+    <div class="method-header">
+        <div class="method-num">11</div>
+        <h2>GSPO — Group Sequence Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO 优势</span>
+            <span class="tag purple">序列级 Ratio</span>
+        </div>
+    </div>
+    <p class="desc">
+        GSPO 使用序列级重要性比率替代 token 级比率，解决 token 级 clipping 带来的策略更新不均匀问题。
+        <a class="paper-link" href="https://arxiv.org/pdf/2507.18071" target="_blank">arXiv:2507.18071</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势计算:</strong> 同 GRPO</p>
+
+        <p style="margin-top:16px"><strong>序列级重要性比率:</strong></p>
+        $$ s_i(\theta) = \left(\frac{\pi_\theta(y_i|x)}{\pi_{\theta_{\text{old}}}(y_i|x)}\right)^{1/|y_i|} = \exp\left(\frac{1}{|y_i|}\sum_t \log \frac{\pi_\theta(y_{i,t}|x, y_{i,<t})}{\pi_{\theta_{\text{old}}}(y_{i,t}|x, y_{i,<t})}\right) $$
+
+        <p style="margin-top:16px"><strong>组合 token-序列 ratio:</strong></p>
+        $$ s_{i,t}(\theta) = \text{sg}[s_i(\theta)] \cdot \frac{\pi_\theta(y_{i,t}|x, y_{i,<t})}{\text{sg}[\pi_\theta(y_{i,t}|x, y_{i,<t})]} $$
+
+        <p style="margin-top:16px"><strong>策略损失（seq-mean-token-mean 聚合）:</strong></p>
+        $$ L = -\frac{1}{B}\sum_i \frac{1}{|y_i|}\sum_t \min\left(s_{i,t} \hat{A}_{i,t},\; \text{clip}(s_{i,t}, 1-\epsilon, 1+\epsilon) \hat{A}_{i,t}\right) $$
+    </div>
+
+    <h3>实现要点</h3>
+    <ol class="steps">
+        <li>计算 token 级 log ratio: $\log\frac{\pi_\theta}{\pi_{\text{old}}}$</li>
+        <li>求序列级均值 log ratio（除以序列长度）</li>
+        <li>通过 stop-gradient 技巧将序列级 ratio 与 token 级梯度结合</li>
+        <li>使用 <code>seq-mean-token-mean</code> 聚合方式（先 token 平均，再 sequence 平均）</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 序列级几何平均 ratio 使得 clipping 行为在序列内更一致，避免短序列被过度 clip、长序列被不足 clip 的问题。
+    </div>
+</div>
+
+<!-- ===================== 12. SAPO ===================== -->
+<div class="method" id="sapo">
+    <div class="method-header">
+        <div class="method-num">12</div>
+        <h2>SAPO — Soft Adaptive Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO 优势</span>
+            <span class="tag green">Sigmoid 门控</span>
+        </div>
+    </div>
+    <p class="desc">
+        SAPO 用平滑的 sigmoid 门控函数替代 PPO 的硬 clipping，实现更柔和的策略更新。
+        <a class="paper-link" href="https://arxiv.org/abs/2511.20347" target="_blank">arXiv:2511.20347</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势计算:</strong> 同 GRPO</p>
+
+        <p style="margin-top:16px"><strong>序列级温度参数 (Eq.12):</strong></p>
+        $$ \tau_i = \begin{cases} \tau_{\text{pos}} & \text{if } A_i > 0 \\ \tau_{\text{neg}} & \text{if } A_i \leq 0 \end{cases} $$
+
+        <p style="margin-top:16px"><strong>Sigmoid 门控函数 (Eq.6):</strong></p>
+        $$ f_{i,t}(r_{i,t}) = \frac{4}{\tau_i} \cdot \sigma\left(\tau_i (r_{i,t} - 1)\right) $$
+
+        <p style="margin-top:16px"><strong>代理损失 (Eq.5):</strong></p>
+        $$ L = -\mathbb{E}\left[\frac{1}{G}\sum_i \frac{1}{|y_i|}\sum_t f_{i,t}(r_{i,t}) \cdot \hat{A}_{i,t}\right] $$
+    </div>
+
+    <h3>实现要点</h3>
+    <ol class="steps">
+        <li>计算 token 级 ratio $r_{i,t}$</li>
+        <li>根据序列级优势符号选择温度 $\tau_i$（$\tau_{\text{neg}} > \tau_{\text{pos}}$）</li>
+        <li>计算 sigmoid 门控: $\sigma(\tau_i \cdot (r_{i,t} - 1))$</li>
+        <li>缩放: $f = 4/\tau \cdot \sigma(\cdot)$</li>
+        <li>损失 = $-f \cdot A$，使用标准聚合</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 无硬 clipping，使用 sigmoid 实现平滑的策略约束。负优势序列使用更大的 $\tau_{\text{neg}}$，使门控函数衰减更快，从而更积极地抑制坏 response。
+    </div>
+</div>
+
+<!-- ===================== 13. Vanilla GRPO ===================== -->
+<div class="method" id="vgrpo">
+    <div class="method-header">
+        <div class="method-num">13</div>
+        <h2>Vanilla GRPO</h2>
+        <div class="method-tags">
+            <span class="tag">无 Critic</span>
+            <span class="tag green">单轨迹归一化</span>
+        </div>
+    </div>
+    <p class="desc">
+        与标准 GRPO 类似，但在多轮场景下仅在单条 trajectory 内（而非跨 step）计算均值和标准差。
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>同 GRPO，但分组策略不同:</strong></p>
+        $$ \hat{A}_i = \frac{R_i - \mu_{\text{traj}}}{\sigma_{\text{traj}} + \epsilon} $$
+        <p>其中 $\mu_{\text{traj}}, \sigma_{\text{traj}}$ 仅在同一 trajectory 的不同采样间计算（<code>compute_mean_std_cross_steps=False</code>），而标准 GRPO 跨所有 step 计算。</p>
+    </div>
+
+    <div class="key-diff">
+        <strong>与标准 GRPO 的区别:</strong> 设置 <code>compute_mean_std_cross_steps=False</code>，即同一 prompt 下同一 trajectory 的不同 step 不合并统计，更忠实于原始 GRPO 的设计。
+    </div>
+</div>
+
+<!-- ===================== 14. DAPO ===================== -->
+<div class="method" id="dapo">
+    <div class="method-header">
+        <div class="method-num">14</div>
+        <h2>DAPO — Dynamic Sampling Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO 优势</span>
+            <span class="tag purple">动态采样</span>
+        </div>
+    </div>
+    <p class="desc">
+        DAPO 使用与 GRPO 相同的优势计算，但在训练流程中加入动态采样和过滤策略。其优势计算公式与 GRPO 完全一致。
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势计算:</strong> 与 GRPO 完全相同</p>
+        $$ \hat{A}_i = \frac{R_i - \mu_g}{\sigma_g + \epsilon} $$
+        <p style="margin-top:12px"><strong>核心改进在训练流程:</strong> 动态调整采样策略、过滤低质量 response 等，而非修改优势计算本身。</p>
+    </div>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 优势估计与 GRPO 相同。DAPO 的核心贡献在于训练过程中的动态采样策略和 clip 范围调整。使用 vanilla PPO loss。
+    </div>
+</div>
+
+<!-- ===================== 15. CISPO ===================== -->
+<div class="method" id="cispo">
+    <div class="method-header">
+        <div class="method-num">15</div>
+        <h2>CISPO — Contrastive Importance Sampling Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">基于 GRPO 优势</span>
+            <span class="tag green">Stop-Gradient Clip</span>
+        </div>
+    </div>
+    <p class="desc">
+        CISPO 使用 GRPO 计算优势，但采用全新的策略损失形式：先 clip 重要性权重，再 stop gradient。
+        <a class="paper-link" href="https://arxiv.org/abs/2506.13585" target="_blank">arXiv:2506.13585</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势计算:</strong> 同 GRPO</p>
+
+        <p style="margin-top:16px"><strong>Clipped IS 权重 (Eq.5):</strong></p>
+        $$ \hat{r}_{i,t}(\theta) = \text{clip}\left(\frac{\pi_\theta(o_{i,t}|q, o_{i,<t})}{\pi_{\theta_{\text{old}}}(o_{i,t}|q, o_{i,<t})},\; 1-\epsilon_{\text{low}}^{IS},\; 1+\epsilon_{\text{high}}^{IS}\right) $$
+
+        <p style="margin-top:16px"><strong>CISPO 目标 (Eq.4):</strong></p>
+        $$ L^{\text{CISPO}} = -\text{sg}[\hat{r}_{i,t}(\theta)] \cdot \hat{A}_{i,t} \cdot \log \pi_\theta(o_{i,t}|q, o_{i,<t}) $$
+
+        <p style="margin-top:8px">其中 $\text{sg}[\cdot]$ 表示 stop-gradient 操作。</p>
+    </div>
+
+    <h3>与 PPO 的关键差异</h3>
+    <ol class="steps">
+        <li><strong>无 min() 操作:</strong> PPO 用 $\min(r \cdot A, \text{clip}(r) \cdot A)$，CISPO 直接用 clipped ratio</li>
+        <li><strong>Stop-gradient:</strong> clipped ratio 不参与梯度计算</li>
+        <li><strong>损失形式:</strong> $-\text{sg}(\hat{r}) \cdot A \cdot \log\pi$（REINFORCE 风格，而非 ratio 风格）</li>
+    </ol>
+
+    <h3>伪代码</h3>
+    <pre><code>ratio = <span class="fn">exp</span>(log_prob - old_log_prob)
+r_hat = <span class="fn">clamp</span>(ratio, <span class="num">1</span> - eps_low, <span class="num">1</span> + eps_high)
+r_hat_sg = r_hat.<span class="fn">detach</span>()  <span class="cm"># stop gradient!</span>
+loss = -r_hat_sg * advantages * log_prob</code></pre>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 梯度仅通过 $\log\pi_\theta$ 反向传播（类似 REINFORCE），clipped ratio 仅作为加权系数。这避免了 PPO 中 $\min()$ 操作带来的梯度不连续性。
+    </div>
+</div>
+
+<!-- ===================== 16. Dr.GRPO ===================== -->
+<div class="method" id="drgrpo">
+    <div class="method-header">
+        <div class="method-num">16</div>
+        <h2>Dr.GRPO — Group Relative Policy Optimization without Token Averaging</h2>
+        <div class="method-tags">
+            <span class="tag">无标准差归一化</span>
+            <span class="tag purple">Token-Sum 聚合</span>
+        </div>
+    </div>
+    <p class="desc">
+        Dr.GRPO 对 GRPO 做了两处关键修改：移除标准差归一化、改用 token-sum 聚合。
+        <a class="paper-link" href="https://arxiv.org/abs/2503.20783" target="_blank">arXiv:2503.20783</a>
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势 (无标准差归一化):</strong></p>
+        $$ \hat{A}_i = R_i - \mu_g $$
+        <p>注意：<strong>不除以</strong> $\sigma_g$（即 <code>norm_adv_by_std_in_grpo=False</code>）。</p>
+
+        <p style="margin-top:16px"><strong>损失聚合 (seq-mean-token-sum):</strong></p>
+        $$ L = \frac{1}{B}\sum_i \sum_t L_{i,t} \cdot m_{i,t} $$
+        <p>对 token 维度求和（而非平均），再对 sequence 维度求平均。</p>
+
+        <p style="margin-top:16px"><strong>额外归一化:</strong></p>
+        $$ L \leftarrow \frac{L}{L_{\max}} $$
+        <p>其中 $L_{\max}$ 为最大 response 长度。</p>
+    </div>
+
+    <h3>两处关键改动</h3>
+    <ol class="steps">
+        <li><strong>优势不除以标准差:</strong> 避免标准差归一化引入的尺度偏差</li>
+        <li><strong>Token-sum 聚合:</strong> 避免 token-mean 对长短序列的不公平加权，改用 token 求和 + sequence 平均 + 除以最大长度</li>
+    </ol>
+
+    <div class="key-diff">
+        <strong>关键特点:</strong> 两处看似微小的修改在实践中带来显著性能提升。Token-sum 使得长 response 获得与其长度成比例的梯度信号。
+    </div>
+</div>
+
+<!-- ===================== 17. SAMPO ===================== -->
+<div class="method" id="sampo">
+    <div class="method-header">
+        <div class="method-num">17</div>
+        <h2>SAMPO — Sequence-level Adaptive Policy Optimization</h2>
+        <div class="method-tags">
+            <span class="tag">组合方法</span>
+            <span class="tag green">GiGPO + GSPO</span>
+        </div>
+    </div>
+    <p class="desc">
+        SAMPO 是一个组合方法：使用 GiGPO 的优势估计，配合 GSPO 的序列级策略损失。
+    </p>
+
+    <h3>核心公式</h3>
+    <div class="formula-box">
+        <p><strong>优势估计:</strong> 使用 GiGPO（Episode + Step 双层优势）</p>
+        $$ \hat{A}_i = \hat{A}_i^{\text{episode}} + w \cdot \hat{A}_i^{\text{step}} $$
+
+        <p style="margin-top:16px"><strong>策略损失:</strong> 使用 GSPO（序列级重要性比率 + seq-mean-token-mean 聚合）</p>
+        $$ L = -\frac{1}{B}\sum_i \frac{1}{|y_i|}\sum_t \min\left(s_{i,t} \hat{A}_{i,t},\; \text{clip}(s_{i,t}) \hat{A}_{i,t}\right) $$
+    </div>
+
+    <h3>实现方式</h3>
+    <div class="key-diff">
+        在 <code>__init__</code> 中自动将 <code>adv_estimator</code> 改为 GiGPO，并将 <code>loss_mode</code> 设为 "gspo"：
+    </div>
+    <pre><code><span class="kw">if</span> adv_estimator == <span class="str">"sampo"</span>:
+    config.policy_loss.loss_mode = <span class="str">"gspo"</span>
+    config.adv_estimator = <span class="str">"gigpo"</span></code></pre>
+</div>
+
+<!-- ===================== Summary Table ===================== -->
+<h2 style="color: var(--accent); font-size: 1.6em; margin: 48px 0 24px 0; text-align: center;">总结对比表</h2>
+
+<div style="overflow-x: auto;">
+<table class="comparison-table">
+    <thead>
+        <tr>
+            <th>方法</th>
+            <th>需要 Critic</th>
+            <th>优势计算</th>
+            <th>策略损失</th>
+            <th>核心创新</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td>GAE</td>
+            <td>✅ 是</td>
+            <td>TD 残差加权和</td>
+            <td>Vanilla PPO</td>
+            <td>偏差-方差平衡 ($\lambda$)</td>
+        </tr>
+        <tr>
+            <td>GRPO</td>
+            <td>❌ 否</td>
+            <td>组内均值-标准差归一化</td>
+            <td>Vanilla PPO</td>
+            <td>无需 Critic，组内相对比较</td>
+        </tr>
+        <tr>
+            <td>REINFORCE++</td>
+            <td>❌ 否</td>
+            <td>折扣回报 + 全局白化</td>
+            <td>Vanilla PPO</td>
+            <td>无需分组的简单方法</td>
+        </tr>
+        <tr>
+            <td>RF++ Baseline</td>
+            <td>❌ 否</td>
+            <td>组内均值基线 + 白化</td>
+            <td>Vanilla PPO</td>
+            <td>REINFORCE++ 的分组版本</td>
+        </tr>
+        <tr>
+            <td>ReMax</td>
+            <td>❌ 否</td>
+            <td>减去贪心 baseline</td>
+            <td>Vanilla PPO</td>
+            <td>贪心解码作为免费基线</td>
+        </tr>
+        <tr>
+            <td>RLOO</td>
+            <td>❌ 否</td>
+            <td>留一法均值基线</td>
+            <td>Vanilla PPO</td>
+            <td>无偏 baseline（排除自身）</td>
+        </tr>
+        <tr>
+            <td>GRPO Pass@k</td>
+            <td>❌ 否</td>
+            <td>仅最优获正优势</td>
+            <td>Vanilla PPO</td>
+            <td>稀疏梯度，只强化 best</td>
+        </tr>
+        <tr>
+            <td>GiGPO</td>
+            <td>❌ 否</td>
+            <td>Episode + Step 双层</td>
+            <td>Vanilla PPO</td>
+            <td>粗+细粒度联合优势</td>
+        </tr>
+        <tr>
+            <td>EMPG</td>
+            <td>❌ 否</td>
+            <td>GRPO + 熵调节</td>
+            <td>Vanilla PPO</td>
+            <td>熵缩放 + 前瞻清晰度奖励</td>
+        </tr>
+        <tr>
+            <td>AEPO</td>
+            <td>❌ 否</td>
+            <td>GRPO</td>
+            <td>自适应 Clip (aepo)</td>
+            <td>熵驱动的动态 clip 范围</td>
+        </tr>
+        <tr>
+            <td>GSPO</td>
+            <td>❌ 否</td>
+            <td>GRPO</td>
+            <td>序列级 Ratio (gspo)</td>
+            <td>几何平均序列级 ratio</td>
+        </tr>
+        <tr>
+            <td>SAPO</td>
+            <td>❌ 否</td>
+            <td>GRPO</td>
+            <td>Sigmoid 门控 (sapo)</td>
+            <td>平滑替代硬 clipping</td>
+        </tr>
+        <tr>
+            <td>Vanilla GRPO</td>
+            <td>❌ 否</td>
+            <td>GRPO（单轨迹统计）</td>
+            <td>Vanilla PPO</td>
+            <td>不跨 step 合并统计</td>
+        </tr>
+        <tr>
+            <td>DAPO</td>
+            <td>❌ 否</td>
+            <td>GRPO</td>
+            <td>Vanilla PPO</td>
+            <td>动态采样策略</td>
+        </tr>
+        <tr>
+            <td>CISPO</td>
+            <td>❌ 否</td>
+            <td>GRPO</td>
+            <td>sg(clip(r))·A·logπ (cispo)</td>
+            <td>Stop-gradient clipped ratio</td>
+        </tr>
+        <tr>
+            <td>Dr.GRPO</td>
+            <td>❌ 否</td>
+            <td>GRPO 无 σ 归一化</td>
+            <td>Token-sum 聚合 (drgrpo)</td>
+            <td>去标准差 + token-sum</td>
+        </tr>
+        <tr>
+            <td>SAMPO</td>
+            <td>❌ 否</td>
+            <td>GiGPO</td>
+            <td>GSPO 序列级 Ratio</td>
+            <td>GiGPO 优势 + GSPO 损失</td>
+        </tr>
+    </tbody>
+</table>
+</div>
+
+</div>
+
+<footer>
+    ARL-Arena Advantage Estimator Reference &mdash; 基于项目 <code>verl/trainer/ppo/core_algos.py</code> 和 <code>recipe/*/ppo/core_algos.py</code> 源码分析生成
+</footer>
+
+</body>
+</html>

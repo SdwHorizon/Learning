@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Search PPO Training Pipeline - 完整流程图</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-hover: #334155;
+    --accent: #38bdf8;
+    --accent2: #a78bfa;
+    --accent3: #34d399;
+    --accent4: #fb923c;
+    --accent5: #f472b6;
+    --text: #e2e8f0;
+    --text-dim: #94a3b8;
+    --border: #334155;
+    --code-bg: #0d1117;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  .hero {
+    background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 50%, #1a1040 100%);
+    padding: 60px 40px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    background: radial-gradient(circle at 30% 50%, rgba(56,189,248,0.06) 0%, transparent 50%),
+                radial-gradient(circle at 70% 50%, rgba(167,139,250,0.06) 0%, transparent 50%);
+    animation: pulse 8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%,100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+  .hero h1 {
+    font-size: 2.6rem;
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    position: relative;
+    margin-bottom: 12px;
+  }
+  .hero p { color: var(--text-dim); font-size: 1.1rem; position: relative; }
+
+  /* ── Navigation ── */
+  .nav-bar {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(15,23,42,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 0; overflow-x: auto;
+    padding: 0 20px;
+  }
+  .nav-bar a {
+    color: var(--text-dim); text-decoration: none;
+    padding: 14px 20px; font-size: 0.88rem; font-weight: 600;
+    white-space: nowrap; border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .nav-bar a:hover, .nav-bar a.active {
+    color: var(--accent); border-bottom-color: var(--accent);
+  }
+
+  /* ── Container ── */
+  .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+
+  /* ── Section ── */
+  .section {
+    margin-bottom: 56px;
+    scroll-margin-top: 60px;
+  }
+  .section-title {
+    font-size: 1.6rem; font-weight: 700;
+    margin-bottom: 24px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .section-title .icon {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.1rem;
+    flex-shrink: 0;
+  }
+
+  /* ── Flow ── */
+  .flow {
+    display: flex; flex-direction: column; gap: 0;
+    position: relative;
+    padding-left: 36px;
+  }
+  .flow::before {
+    content: '';
+    position: absolute; left: 17px; top: 24px; bottom: 24px;
+    width: 2px;
+    background: linear-gradient(to bottom, var(--accent), var(--accent2), var(--accent3));
+    border-radius: 2px;
+  }
+  .flow-step {
+    position: relative;
+    padding: 20px 24px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 20px;
+    transition: all 0.25s;
+  }
+  .flow-step:hover {
+    background: var(--card-hover);
+    border-color: var(--accent);
+    transform: translateX(4px);
+  }
+  .flow-step::before {
+    content: '';
+    position: absolute;
+    left: -27px; top: 28px;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 3px solid var(--bg);
+    z-index: 1;
+  }
+  .flow-step.green::before { background: var(--accent3); }
+  .flow-step.purple::before { background: var(--accent2); }
+  .flow-step.orange::before { background: var(--accent4); }
+  .flow-step.pink::before { background: var(--accent5); }
+
+  .step-header {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 10px;
+  }
+  .step-num {
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.72rem; font-weight: 800;
+    padding: 3px 10px; border-radius: 20px;
+    letter-spacing: 0.5px;
+  }
+  .flow-step.green .step-num { background: var(--accent3); }
+  .flow-step.purple .step-num { background: var(--accent2); }
+  .flow-step.orange .step-num { background: var(--accent4); }
+  .flow-step.pink .step-num { background: var(--accent5); }
+
+  .step-title { font-weight: 700; font-size: 1.05rem; }
+  .step-body { color: var(--text-dim); font-size: 0.92rem; }
+  .step-body ul { padding-left: 18px; margin-top: 6px; }
+  .step-body li { margin-bottom: 3px; }
+
+  /* ── Code block ── */
+  .code-block {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 0.82rem;
+    overflow-x: auto;
+    margin: 12px 0;
+    line-height: 1.6;
+    color: #c9d1d9;
+  }
+  .code-block .kw { color: #ff7b72; }
+  .code-block .str { color: #a5d6ff; }
+  .code-block .cmt { color: #8b949e; }
+  .code-block .fn { color: #d2a8ff; }
+  .code-block .num { color: #79c0ff; }
+  .code-block .var { color: #ffa657; }
+
+  /* ── Cards grid ── */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+  }
+  .info-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    transition: all 0.25s;
+  }
+  .info-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+  }
+  .info-card h4 {
+    font-size: 0.95rem; margin-bottom: 8px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .info-card p, .info-card ul {
+    color: var(--text-dim); font-size: 0.85rem;
+  }
+  .info-card ul { padding-left: 16px; margin-top: 4px; }
+
+  /* ── Tag ── */
+  .tag {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    margin-right: 4px;
+  }
+  .tag-blue { background: rgba(56,189,248,0.15); color: var(--accent); }
+  .tag-green { background: rgba(52,211,153,0.15); color: var(--accent3); }
+  .tag-purple { background: rgba(167,139,250,0.15); color: var(--accent2); }
+  .tag-orange { background: rgba(251,146,60,0.15); color: var(--accent4); }
+  .tag-pink { background: rgba(244,114,182,0.15); color: var(--accent5); }
+
+  /* ── Example Box ── */
+  .example-box {
+    background: linear-gradient(135deg, rgba(56,189,248,0.05), rgba(167,139,250,0.05));
+    border: 1px solid rgba(56,189,248,0.2);
+    border-radius: 14px;
+    padding: 28px;
+    margin: 20px 0;
+  }
+  .example-box h3 {
+    color: var(--accent);
+    margin-bottom: 16px;
+    font-size: 1.1rem;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  /* ── Diagram ── */
+  .diagram {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0; margin: 24px 0;
+  }
+  .diagram-row {
+    display: flex; align-items: center; gap: 12px;
+    flex-wrap: wrap; justify-content: center;
+  }
+  .d-box {
+    padding: 12px 22px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: center;
+    min-width: 140px;
+    border: 1px solid;
+  }
+  .d-blue { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.3); color: var(--accent); }
+  .d-green { background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.3); color: var(--accent3); }
+  .d-purple { background: rgba(167,139,250,0.12); border-color: rgba(167,139,250,0.3); color: var(--accent2); }
+  .d-orange { background: rgba(251,146,60,0.12); border-color: rgba(251,146,60,0.3); color: var(--accent4); }
+  .d-pink { background: rgba(244,114,182,0.12); border-color: rgba(244,114,182,0.3); color: var(--accent5); }
+  .d-arrow {
+    color: var(--text-dim);
+    font-size: 1.4rem;
+    line-height: 1;
+    user-select: none;
+  }
+  .d-arrow-down { padding: 4px 0; }
+
+  /* ── Multi-turn diagram ── */
+  .turn-timeline {
+    display: flex; flex-direction: column; gap: 0;
+    margin: 16px 0;
+    position: relative;
+  }
+  .turn-block {
+    display: flex; gap: 16px; align-items: stretch;
+    margin-bottom: 12px;
+  }
+  .turn-label {
+    width: 90px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.78rem; font-weight: 700;
+    border-radius: 8px; padding: 8px;
+    text-align: center;
+  }
+  .turn-content {
+    flex: 1;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    font-size: 0.85rem;
+  }
+  .turn-content strong { color: var(--text); }
+  .turn-content .dim { color: var(--text-dim); }
+
+  /* ── Reward table ── */
+  .reward-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.85rem;
+  }
+  .reward-table th, .reward-table td {
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    text-align: left;
+  }
+  .reward-table th {
+    background: var(--card);
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .reward-table tr:nth-child(even) td {
+    background: rgba(30,41,59,0.5);
+  }
+
+  /* ── Highlight ── */
+  .hl { color: var(--accent); font-weight: 600; }
+  .hl2 { color: var(--accent2); font-weight: 600; }
+  .hl3 { color: var(--accent3); font-weight: 600; }
+  .hl4 { color: var(--accent4); font-weight: 600; }
+
+  /* ── Summary box ── */
+  .summary-box {
+    background: var(--card);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 10px 10px 0;
+    padding: 18px 22px;
+    margin: 16px 0;
+    font-size: 0.9rem;
+  }
+
+  /* ── Collapsible ── */
+  details {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin: 10px 0;
+    overflow: hidden;
+  }
+  details summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.92rem;
+    display: flex; align-items: center; gap: 8px;
+    user-select: none;
+  }
+  details summary:hover { background: var(--card-hover); }
+  details[open] summary { border-bottom: 1px solid var(--border); }
+  details .detail-body { padding: 16px 20px; }
+
+  /* responsive */
+  @media (max-width: 768px) {
+    .hero h1 { font-size: 1.8rem; }
+    .container { padding: 20px 14px; }
+    .flow { padding-left: 28px; }
+    .card-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== HERO ==================== -->
+<div class="hero">
+  <h1>🔍 Search-Augmented PPO Training Pipeline</h1>
+  <p>run_search_ppo_example.sh — 多轮搜索增强 PPO 强化学习训练完整流程</p>
+</div>
+
+<!-- ==================== NAV ==================== -->
+<nav class="nav-bar">
+  <a href="#overview">总览</a>
+  <a href="#phase1">阶段1: 环境初始化</a>
+  <a href="#phase2">阶段2: 模型与数据</a>
+  <a href="#phase3">阶段3: PPO训练循环</a>
+  <a href="#multiturn">多轮搜索详解</a>
+  <a href="#reward">奖励系统</a>
+  <a href="#example">完整样例</a>
+  <a href="#config">参数速查</a>
+</nav>
+
+<div class="container">
+
+<!-- ==================== OVERVIEW ==================== -->
+<section class="section" id="overview">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(56,189,248,0.15)">📋</span>
+    整体架构总览
+  </div>
+
+  <p style="margin-bottom:20px; color:var(--text-dim)">
+    该脚本实现了一个<strong class="hl">基于 Ray 分布式框架的 PPO (Proximal Policy Optimization) 强化学习训练流程</strong>，
+    核心特色是让 LLM (大语言模型) 学会<strong class="hl2">使用搜索工具进行多轮对话</strong>来回答问题。
+    训练过程中，模型可以调用 <code>search</code> 工具检索外部知识，最多进行 5 轮交互，最终根据答案质量获得奖励信号来优化策略。
+  </p>
+
+  <!-- High-level diagram -->
+  <div class="diagram">
+    <div class="diagram-row">
+      <div class="d-box d-blue">Shell 脚本启动<br><small>环境变量 + 参数配置</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-green">Ray 集群初始化<br><small>8 GPU 分布式</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-purple">verl.trainer.main_ppo<br><small>Hydra 配置加载</small></div>
+    </div>
+    <div class="d-arrow d-arrow-down">↓</div>
+    <div class="diagram-row">
+      <div class="d-box d-orange">TaskRunner.run()<br><small>初始化 Worker</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-pink">RayPPOTrainer.fit()<br><small>PPO 训练主循环</small></div>
+    </div>
+    <div class="d-arrow d-arrow-down">↓</div>
+    <div class="diagram-row">
+      <div class="d-box d-blue">Rollout 生成<br><small>多轮搜索对话</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-green">Reward 计算<br><small>EM / F1 评分</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-purple">Advantage (GAE)<br><small>优势估计</small></div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-orange">Actor + Critic<br><small>参数更新</small></div>
+    </div>
+  </div>
+
+  <div class="summary-box">
+    <strong>一句话概括：</strong>模型生成带搜索的多轮对话 → 与外部搜索引擎交互 → 得到最终答案 → 用规则奖励(EM/F1)计算回报 → GAE 优势估计 → PPO 更新 Actor + Critic。
+  </div>
+</section>
+
+<!-- ==================== PHASE 1 ==================== -->
+<section class="section" id="phase1">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(52,211,153,0.15)">⚙️</span>
+    阶段1：环境初始化与配置解析
+  </div>
+
+  <div class="flow">
+    <!-- Step 1.1 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">STEP 1.1</span>
+        <span class="step-title">Shell 环境变量检查</span>
+      </div>
+      <div class="step-body">
+        脚本首先做安全检查，确保必要的环境变量已设置：
+        <ul>
+          <li><strong>CONDA_BIN_PATH</strong> — conda 环境的 bin 路径（必须）</li>
+          <li><strong>TRAIN_DATA / VAL_DATA</strong> — 训练集 / 验证集路径（必须，parquet 格式）</li>
+          <li><strong>TOOL_CONFIG</strong> — 工具配置文件路径（默认 search_tool_config.yaml）</li>
+          <li><strong>BASE_MODEL</strong> — 基础模型（默认 Qwen/Qwen2.5-7B-Instruct）</li>
+          <li><strong>NUM_GPUS</strong> — GPU 数量（默认 8）</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 1.2 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">STEP 1.2</span>
+        <span class="step-title">奖励管理器选择</span>
+      </div>
+      <div class="step-body">
+        通过 <code>REWARD_MANAGER</code> 环境变量选择奖励策略（默认 <code>naive</code>）：
+        <div class="card-grid" style="margin-top:12px">
+          <div class="info-card">
+            <h4><span class="tag tag-green">naive</span> 基础规则奖励</h4>
+            <p>仅使用 EM / F1 等规则评分，不涉及 LLM 评判或执行奖励</p>
+          </div>
+          <div class="info-card">
+            <h4><span class="tag tag-blue">naive_llm</span> LLM 评判奖励</h4>
+            <p>支持 execution_reward 和 process_evaluation，可切换 score_source</p>
+          </div>
+          <div class="info-card">
+            <h4><span class="tag tag-purple">execution_reward</span> 执行奖励</h4>
+            <p>基于搜索执行结果的奖励，支持 last_token 分布模式</p>
+          </div>
+          <div class="info-card">
+            <h4><span class="tag tag-orange">info_reward_llm</span> 信息增益奖励</h4>
+            <p>用 delta_phi (信息增益) 作为过程奖励，鼓励每步搜索获取有效信息</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 1.3 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">STEP 1.3</span>
+        <span class="step-title">Ray 集群启动</span>
+      </div>
+      <div class="step-body">
+        <div class="code-block">
+<span class="cmt"># 停止已有 Ray 进程</span>
+<span class="var">$RAY_BIN</span> stop -f
+
+<span class="cmt"># 启动 Ray 集群 (head 节点)</span>
+<span class="var">$RAY_BIN</span> start --head --num-gpus <span class="num">8</span> \
+  --include-dashboard=True --dashboard-port <span class="num">8265</span>
+
+<span class="cmt"># 等待 3 秒确保集群就绪</span>
+sleep <span class="num">3</span>
+        </div>
+        <p>Ray 集群管理 8 块 GPU 的资源池，所有 Worker（Actor、Critic、Ref Policy）共享同一个全局资源池（colocated 模式）。</p>
+      </div>
+    </div>
+
+    <!-- Step 1.4 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">STEP 1.4</span>
+        <span class="step-title">Hydra 配置加载</span>
+      </div>
+      <div class="step-body">
+        调用 <code>python -m verl.trainer.main_ppo</code>，通过 Hydra 加载配置：
+        <ul>
+          <li><strong>config-path</strong>：<code>examples/sglang_multiturn/config</code></li>
+          <li><strong>config-name</strong>：<code>search_multiturn_grpo</code>（继承 <code>ppo_trainer</code> 默认配置）</li>
+          <li>命令行参数以 <strong>Hydra override</strong> 形式追加，覆盖 YAML 默认值</li>
+        </ul>
+        配置层级：<code>ppo_trainer.yaml</code> → <code>search_multiturn_grpo.yaml</code> → 命令行 override
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== PHASE 2 ==================== -->
+<section class="section" id="phase2">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(167,139,250,0.15)">🏗️</span>
+    阶段2：模型初始化与数据准备 (TaskRunner.run)
+  </div>
+
+  <div class="flow">
+    <!-- Step 2.1 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">STEP 2.1</span>
+        <span class="step-title">注册分布式 Worker 角色</span>
+      </div>
+      <div class="step-body">
+        <div class="card-grid">
+          <div class="info-card">
+            <h4>🎭 ActorRollout Worker</h4>
+            <p>Actor + Rollout 混合引擎。使用 <strong>FSDP</strong> 策略训练 Actor，<strong>SGLang</strong> 引擎做多轮 Rollout 推理。</p>
+            <ul>
+              <li>param_offload + optimizer_offload 节省显存</li>
+              <li>gradient_checkpointing 启用</li>
+            </ul>
+          </div>
+          <div class="info-card">
+            <h4>📊 Critic Worker</h4>
+            <p>Value 网络，同样使用 FSDP 策略，与 Actor 共享同一资源池（colocated）。</p>
+            <ul>
+              <li>和 Actor 使用相同的 base model</li>
+              <li>micro_batch_size=8</li>
+            </ul>
+          </div>
+          <div class="info-card">
+            <h4>📎 Reference Policy Worker</h4>
+            <p>计算 KL 散度用的参考策略（因为 <code>use_kl_loss=true</code>），冻结参数。</p>
+            <ul>
+              <li>kl_loss_coef=0.001</li>
+              <li>kl_loss_type=low_var_kl</li>
+            </ul>
+          </div>
+          <div class="info-card">
+            <h4>🏆 Reward Manager</h4>
+            <p>根据 <code>REWARD_MANAGER</code> 变量加载对应的奖励管理器（规则 / LLM / 执行 / 信息增益）。</p>
+            <ul>
+              <li>compute_score → EM/F1 评分</li>
+              <li>支持 score_source 切换</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2.2 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">STEP 2.2</span>
+        <span class="step-title">加载 Tokenizer + 模型权重</span>
+      </div>
+      <div class="step-body">
+        <ul>
+          <li>从 <code>Qwen/Qwen2.5-7B-Instruct</code> 路径加载 tokenizer 和 processor</li>
+          <li>模型权重先 <code>copy_to_local</code>（可选 SHM 加速）</li>
+          <li>Actor、Critic、Ref Policy 三个网络都基于同一 base model 初始化</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 2.3 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">STEP 2.3</span>
+        <span class="step-title">创建数据集与 DataLoader</span>
+      </div>
+      <div class="step-body">
+        <ul>
+          <li>训练集 / 验证集从 <strong>parquet</strong> 文件加载（<code>RLHFDataset</code>）</li>
+          <li>每条样本包含：<code>input_ids</code>（prompt）、<code>reward_model</code>（含 ground_truth）</li>
+          <li><code>return_raw_chat=true</code>：保留原始 chat 格式用于多轮对话</li>
+          <li>max_prompt_length=4096，max_response_length=4096</li>
+          <li>train_batch_size=256，val_batch_size=256</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 2.4 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">STEP 2.4</span>
+        <span class="step-title">初始化 Worker 实例</span>
+      </div>
+      <div class="step-body">
+        <code>trainer.init_workers()</code> 按顺序启动：
+        <ol style="padding-left:18px; margin-top:6px;">
+          <li>创建 Ray 资源池（8 GPU × 1 节点）</li>
+          <li>使用 <code>create_colocated_worker_cls</code> 将 Actor、Critic、Ref 放入同一进程</li>
+          <li>依次初始化：Critic → Ref Policy → <strong>Actor+Rollout (最后)</strong></li>
+          <li>Actor 最后初始化是为了让 vLLM/SGLang 更好估算 KV cache 内存</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== PHASE 3 ==================== -->
+<section class="section" id="phase3">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(251,146,60,0.15)">🔄</span>
+    阶段3：PPO 训练主循环 (RayPPOTrainer.fit)
+  </div>
+
+  <p style="margin-bottom:16px; color:var(--text-dim)">
+    训练 <strong>2 个 epoch</strong>，每个 epoch 遍历整个训练集。每个 step 处理 <strong>256 条样本</strong>。
+    每 50 步保存 checkpoint，每 500 步验证。
+  </p>
+
+  <div class="flow">
+    <!-- Step 3.0 -->
+    <div class="flow-step orange">
+      <div class="step-header">
+        <span class="step-num">STEP 3.0</span>
+        <span class="step-title">加载 Checkpoint / 可选 Validation</span>
+      </div>
+      <div class="step-body">
+        <ul>
+          <li>自动检测最新 checkpoint 并恢复训练（resume_mode=auto）</li>
+          <li>本脚本 <code>val_before_train=false</code>，跳过训练前验证</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.1 -->
+    <div class="flow-step orange">
+      <div class="step-header">
+        <span class="step-num">STEP 3.1</span>
+        <span class="step-title">🎲 Rollout 生成（多轮搜索对话）</span>
+        <span class="tag tag-orange">核心步骤</span>
+      </div>
+      <div class="step-body">
+        <p>使用 <strong>SGLang 引擎</strong> 进行多轮推理生成：</p>
+        <ul>
+          <li>将 batch 发送到 <code>actor_rollout_wg.generate_sequences()</code></li>
+          <li>每个 prompt 生成 <code>n=1</code> 个回复</li>
+          <li>最多 <strong>5 轮</strong> assistant turns（<code>max_assistant_turns=5</code>）</li>
+          <li>模型可以调用 <code>search</code> 工具，工具返回搜索结果后继续生成</li>
+          <li>max_model_len=15000，gpu_memory_utilization=0.7</li>
+        </ul>
+        <div class="summary-box" style="margin-top:12px">
+          <strong>关键：</strong>Rollout 不只是一次前向推理，而是一个<strong class="hl4">包含多次 LLM 推理 + 工具调用的 Agent 循环</strong>。
+          见下方 <a href="#multiturn" style="color:var(--accent)">多轮搜索详解</a>。
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 3.2 -->
+    <div class="flow-step orange">
+      <div class="step-header">
+        <span class="step-num">STEP 3.2</span>
+        <span class="step-title">🏆 Reward 计算</span>
+      </div>
+      <div class="step-body">
+        <p>将生成结果与 ground truth 对比，计算 token 级别的奖励：</p>
+        <ul>
+          <li>调用 <code>compute_reward(batch, reward_fn)</code></li>
+          <li>结果为 <code>token_level_scores</code> 张量</li>
+          <li>奖励类型由 <code>REWARD_MANAGER</code> 决定（naive 时仅 EM/F1）</li>
+          <li>可选异步计算 <code>launch_reward_fn_async</code></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.3 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">STEP 3.3</span>
+        <span class="step-title">📐 Old Log Prob 重计算</span>
+      </div>
+      <div class="step-body">
+        <p>对生成的 response 重新计算当前 Actor 的 log probability：</p>
+        <ul>
+          <li><code>actor_rollout_wg.compute_log_prob(batch)</code></li>
+          <li>micro_batch_size=128 分批处理</li>
+          <li>同时计算 entropy 用于监控</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.4 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">STEP 3.4</span>
+        <span class="step-title">📎 Reference Log Prob 计算</span>
+      </div>
+      <div class="step-body">
+        <p>因为 <code>use_kl_loss=true</code>，需要参考策略的 log prob 来计算 KL 散度：</p>
+        <ul>
+          <li>冻结的参考策略（训练开始时的 snapshot）前向传播</li>
+          <li>KL 散度 = <code>log_prob_actor - log_prob_ref</code></li>
+          <li>kl_loss_coef=0.001，使用 low_var_kl 变体减少方差</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.5 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">STEP 3.5</span>
+        <span class="step-title">📊 Value 估计（Critic 前向）</span>
+      </div>
+      <div class="step-body">
+        <p><code>critic_wg.compute_values(batch)</code> — Critic 网络对每个 token 位置输出 value 估计。</p>
+      </div>
+    </div>
+
+    <!-- Step 3.6 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">STEP 3.6</span>
+        <span class="step-title">📈 GAE 优势估计</span>
+        <span class="tag tag-green">adv_estimator=gae</span>
+      </div>
+      <div class="step-body">
+        <p>使用 <strong>Generalized Advantage Estimation (GAE)</strong> 计算每个 token 的优势值：</p>
+        <div class="code-block">
+<span class="cmt">// GAE 公式 (逐 token 递推):</span>
+<span class="var">delta_t</span> = <span class="var">r_t</span> + <span class="var">gamma</span> * <span class="var">V(s_{t+1})</span> - <span class="var">V(s_t)</span>
+<span class="var">A_t</span>     = <span class="var">delta_t</span> + <span class="var">gamma</span> * <span class="var">lambda</span> * <span class="var">A_{t+1}</span>
+
+<span class="cmt">// 其中:</span>
+<span class="cmt">// r_t = token_level_rewards (来自 Reward 计算)</span>
+<span class="cmt">// V(s_t) = Critic 的 value 估计</span>
+<span class="cmt">// gamma = 折扣因子 (默认 1.0)</span>
+<span class="cmt">// lambda = GAE lambda (默认 1.0)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 3.7 -->
+    <div class="flow-step pink">
+      <div class="step-header">
+        <span class="step-num">STEP 3.7</span>
+        <span class="step-title">🔧 Critic 更新</span>
+      </div>
+      <div class="step-body">
+        <p>用 GAE 计算的 returns 作为目标，更新 Critic 网络（value function）：</p>
+        <ul>
+          <li>Loss = MSE(V_predicted, GAE_returns)</li>
+          <li>ppo_micro_batch_size_per_gpu=8</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.8 -->
+    <div class="flow-step pink">
+      <div class="step-header">
+        <span class="step-num">STEP 3.8</span>
+        <span class="step-title">🎯 Actor 更新 (PPO Clipped Objective)</span>
+        <span class="tag tag-pink">核心步骤</span>
+      </div>
+      <div class="step-body">
+        <p>PPO 核心更新公式：</p>
+        <div class="code-block">
+<span class="cmt">// PPO Clipped Objective:</span>
+<span class="var">ratio</span>    = exp(<span class="var">log_prob_new</span> - <span class="var">log_prob_old</span>)
+<span class="var">surr1</span>    = <span class="var">ratio</span> * <span class="var">advantage</span>
+<span class="var">surr2</span>    = clip(<span class="var">ratio</span>, <span class="num">1-eps</span>, <span class="num">1+eps</span>) * <span class="var">advantage</span>
+<span class="var">ppo_loss</span> = -min(<span class="var">surr1</span>, <span class="var">surr2</span>)
+
+<span class="cmt">// 额外 KL 惩罚项:</span>
+<span class="var">kl_loss</span>  = <span class="num">0.001</span> * KL(<span class="var">pi_new</span> || <span class="var">pi_ref</span>)
+<span class="var">total</span>    = <span class="var">ppo_loss</span> + <span class="var">kl_loss</span>
+        </div>
+        <ul>
+          <li>ppo_mini_batch_size=256，ppo_micro_batch_size_per_gpu=8</li>
+          <li>学习率 1e-6，FSDP 全参数训练（非 LoRA）</li>
+          <li>param_offload=true, optimizer_offload=true 节省显存</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Step 3.9 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">STEP 3.9</span>
+        <span class="step-title">💾 保存 & 验证 & 日志</span>
+      </div>
+      <div class="step-body">
+        <ul>
+          <li>每 <strong>50 步</strong> 保存 checkpoint（Actor + Critic + DataLoader 状态）</li>
+          <li>每 <strong>500 步</strong> 在验证集上评估</li>
+          <li>日志同时输出到 <strong>console</strong> 和 <strong>WandB</strong></li>
+          <li>rollout 生成结果保存到 <code>./rollout_data/{experiment_name}/</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== MULTI-TURN ==================== -->
+<section class="section" id="multiturn">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(244,114,182,0.15)">🔄</span>
+    多轮搜索对话详解
+  </div>
+
+  <p style="margin-bottom:16px; color:var(--text-dim)">
+    这是本训练系统最核心的特色——模型不是一次性生成答案，而是通过 <strong class="hl5" style="color:var(--accent5)">多轮 Agent 循环</strong> 与搜索引擎交互。
+  </p>
+
+  <!-- Search tool config -->
+  <details>
+    <summary>🔧 SearchTool 配置详情 (search_tool_config.yaml)</summary>
+    <div class="detail-body">
+      <div class="code-block">
+<span class="kw">tools</span>:
+  - <span class="kw">class_name</span>: <span class="str">verl.tools.search_tool.SearchTool</span>
+    <span class="kw">config</span>:
+      <span class="kw">retrieval_service_url</span>: <span class="str">http://127.0.0.1:8000/retrieve</span>
+      <span class="kw">num_workers</span>: <span class="num">120</span>        <span class="cmt"># 并发执行线程数</span>
+      <span class="kw">rate_limit</span>: <span class="num">120</span>         <span class="cmt"># 全局速率限制</span>
+      <span class="kw">timeout</span>: <span class="num">30</span>             <span class="cmt"># 超时 30 秒</span>
+    <span class="kw">tool_schema</span>:              <span class="cmt"># OpenAI function calling 格式</span>
+      <span class="kw">function.name</span>: <span class="str">search</span>
+      <span class="kw">function.parameters</span>:
+        <span class="kw">query_list</span>: array[string]  <span class="cmt"># 搜索查询列表</span>
+      </div>
+      <p style="margin-top:10px; color:var(--text-dim)">
+        SearchTool 使用 Ray Actor 实现并发控制（TokenBucket 令牌桶限流），
+        通过 HTTP 调用外部检索服务 <code>http://127.0.0.1:8000/retrieve</code>，
+        返回 top-3 搜索结果。
+      </p>
+    </div>
+  </details>
+
+  <h3 style="margin: 20px 0 12px; font-size:1.1rem;">单条样本的多轮交互过程</h3>
+
+  <div class="turn-timeline">
+    <!-- Turn 0: System + User -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(56,189,248,0.12); color:var(--accent);">输入<br>Prompt</div>
+      <div class="turn-content">
+        <strong>[System]</strong> You are a helpful assistant with access to a search tool...<br>
+        <strong>[User]</strong> <span class="dim">"2024年诺贝尔物理学奖的获得者是谁？他们的主要贡献是什么？"</span>
+      </div>
+    </div>
+
+    <!-- Turn 1 -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(167,139,250,0.12); color:var(--accent2);">Turn 1<br>🤖 LLM</div>
+      <div class="turn-content">
+        <strong>[Assistant]</strong> 我需要搜索一下这个信息。<br>
+        <strong>[Tool Call]</strong> <code>search({"query_list": ["2024 Nobel Prize Physics winners"]})</code>
+      </div>
+    </div>
+
+    <!-- Tool Response 1 -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(52,211,153,0.12); color:var(--accent3);">Tool<br>🔍 搜索</div>
+      <div class="turn-content">
+        <strong>[Tool Response]</strong> <span class="dim">"The 2024 Nobel Prize in Physics was awarded to John J. Hopfield and Geoffrey E. Hinton for foundational discoveries that enabled machine learning with artificial neural networks..."</span>
+      </div>
+    </div>
+
+    <!-- Turn 2 -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(167,139,250,0.12); color:var(--accent2);">Turn 2<br>🤖 LLM</div>
+      <div class="turn-content">
+        <strong>[Assistant]</strong> 让我进一步搜索他们的具体贡献。<br>
+        <strong>[Tool Call]</strong> <code>search({"query_list": ["Hopfield network contribution", "Hinton Boltzmann machine"]})</code>
+      </div>
+    </div>
+
+    <!-- Tool Response 2 -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(52,211,153,0.12); color:var(--accent3);">Tool<br>🔍 搜索</div>
+      <div class="turn-content">
+        <strong>[Tool Response]</strong> <span class="dim">"John Hopfield invented the Hopfield network (1982), an associative memory model... Geoffrey Hinton developed the Boltzmann machine and backpropagation..."</span>
+      </div>
+    </div>
+
+    <!-- Turn 3: Final -->
+    <div class="turn-block">
+      <div class="turn-label" style="background:rgba(244,114,182,0.12); color:var(--accent5);">Turn 3<br>🤖 最终</div>
+      <div class="turn-content">
+        <strong>[Assistant - Final Answer]</strong><br>
+        <span class="dim">2024年诺贝尔物理学奖授予了 John J. Hopfield 和 Geoffrey E. Hinton。Hopfield 发明了 Hopfield 网络 (1982)，一种联想记忆模型；Hinton 开发了 Boltzmann 机器和反向传播算法的改进，为现代深度学习奠定了基础。</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary-box">
+    <strong>Token 拼接：</strong>所有轮次的对话 token 被拼接成一个完整的 response 序列。
+    Rollout 输出的 <code>responses</code> 张量包含所有 assistant turns + tool call + tool response 的 token。
+    PPO 仅对 <strong>assistant 生成的 token</strong> 计算 loss（tool response 被 mask 掉）。
+  </div>
+</section>
+
+<!-- ==================== REWARD ==================== -->
+<section class="section" id="reward">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(52,211,153,0.15)">🏆</span>
+    奖励系统详解
+  </div>
+
+  <h3 style="margin-bottom:12px">奖励计算流程</h3>
+
+  <div class="diagram">
+    <div class="diagram-row">
+      <div class="d-box d-blue">模型最终回答</div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-green">与 Ground Truth 对比</div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-purple">EM / F1 评分</div>
+      <span class="d-arrow">→</span>
+      <div class="d-box d-orange">token_level_scores</div>
+    </div>
+  </div>
+
+  <table class="reward-table">
+    <thead>
+      <tr>
+        <th>评分方式</th>
+        <th>说明</th>
+        <th>取值范围</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>EM (Exact Match)</strong></td>
+        <td>模型答案与标准答案完全匹配（归一化后比较）</td>
+        <td>0 或 1</td>
+      </tr>
+      <tr>
+        <td><strong>F1 Score</strong></td>
+        <td>基于 token 级别的精确率和召回率的调和平均</td>
+        <td>[0, 1]</td>
+      </tr>
+      <tr>
+        <td><strong>Format Reward</strong></td>
+        <td>格式是否正确（如是否有正确的思考/回答标签）</td>
+        <td>0 或正值</td>
+      </tr>
+      <tr>
+        <td><strong>Execution Reward</strong></td>
+        <td>（可选）搜索执行的过程奖励，分布到 last_token</td>
+        <td>连续值</td>
+      </tr>
+      <tr>
+        <td><strong>Info Reward (delta_phi)</strong></td>
+        <td>（可选）信息增益过程奖励，鼓励每步搜索获取新信息</td>
+        <td>连续值 × scale</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <details style="margin-top:16px">
+    <summary>🔍 四种 Reward Manager 对比</summary>
+    <div class="detail-body">
+      <table class="reward-table">
+        <thead>
+          <tr>
+            <th>Manager</th>
+            <th>最终奖励 (Outcome)</th>
+            <th>过程奖励 (Process)</th>
+            <th>适用场景</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="tag tag-green">naive</span></td>
+            <td>EM / F1</td>
+            <td>无</td>
+            <td>基线实验，简单快速</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-blue">naive_llm</span></td>
+            <td>EM / F1</td>
+            <td>可选 execution_reward</td>
+            <td>需要 LLM 评判质量</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-purple">execution_reward</span></td>
+            <td>EM / F1</td>
+            <td>搜索执行结果奖励</td>
+            <td>鼓励正确使用工具</td>
+          </tr>
+          <tr>
+            <td><span class="tag tag-orange">info_reward_llm</span></td>
+            <td>EM / F1</td>
+            <td>delta_phi 信息增益</td>
+            <td>鼓励高效搜索策略</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+<!-- ==================== FULL EXAMPLE ==================== -->
+<section class="section" id="example">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(251,146,60,0.15)">📖</span>
+    完整训练样例演示
+  </div>
+
+  <p style="margin-bottom:20px; color:var(--text-dim)">
+    以下用一条具体样本走完整个 PPO 训练 step，展示从输入到参数更新的全过程。
+  </p>
+
+  <div class="example-box">
+    <h3>📝 样本输入</h3>
+    <div class="code-block">
+<span class="cmt">// 训练数据 (parquet 中的一行)</span>
+{
+  "<span class="kw">prompt</span>": [
+    {"<span class="kw">role</span>": "<span class="str">system</span>", "<span class="kw">content</span>": "<span class="str">You are a helpful assistant. You have access to the following tool: search...</span>"},
+    {"<span class="kw">role</span>": "<span class="str">user</span>",   "<span class="kw">content</span>": "<span class="str">What is the capital of Kazakhstan and when was it renamed?</span>"}
+  ],
+  "<span class="kw">reward_model</span>": {
+    "<span class="kw">ground_truth</span>": "<span class="str">Astana, renamed from Nur-Sultan back to Astana in 2022</span>",
+    "<span class="kw">style</span>": "<span class="str">rule</span>"
+  }
+}
+    </div>
+  </div>
+
+  <!-- Step by step -->
+  <div class="flow">
+    <!-- E1 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 1</span>
+        <span class="step-title">Tokenize & Batch</span>
+      </div>
+      <div class="step-body">
+        <p>Prompt 经过 Qwen2.5 tokenizer 编码为 input_ids（假设 ~120 tokens），与其他 255 条样本组成一个 batch_size=256 的训练 batch。</p>
+        <div class="code-block">
+<span class="var">input_ids</span> = [151644, 8948, 198, ..., 151645, 198, ...]  <span class="cmt"># 120 tokens</span>
+<span class="var">attention_mask</span> = [1, 1, 1, ..., 1, 0, 0, ..., 0]     <span class="cmt"># pad to 4096</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- E2 -->
+    <div class="flow-step orange">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 2</span>
+        <span class="step-title">SGLang 多轮 Rollout 生成</span>
+      </div>
+      <div class="step-body">
+        <p>SGLang 引擎接收 prompt，执行多轮 Agent 循环：</p>
+
+        <div style="background:var(--code-bg); border-radius:10px; padding:16px; margin:12px 0; font-size:0.82rem; font-family:monospace;">
+          <div style="color:var(--accent2); margin-bottom:8px;"><strong>── Turn 1: LLM 生成 ──</strong></div>
+          <div style="color:#c9d1d9">
+            &lt;|think|&gt; The user asks about Kazakhstan's capital and its renaming.<br>
+            I should search for this information. &lt;|/think|&gt;<br><br>
+            &lt;|tool_call|&gt;<br>
+            {"name": "search", "arguments": {"query_list": ["capital of Kazakhstan renamed"]}}<br>
+            &lt;|/tool_call|&gt;
+          </div>
+
+          <div style="color:var(--accent3); margin:12px 0 8px;"><strong>── Tool 执行: HTTP → 检索服务 ──</strong></div>
+          <div style="color:#8b949e">
+            POST http://127.0.0.1:8000/retrieve<br>
+            → top-3 结果返回 (约 500 tokens)
+          </div>
+
+          <div style="color:var(--accent3); margin:12px 0 8px;"><strong>── Tool Response 注入 ──</strong></div>
+          <div style="color:#c9d1d9">
+            &lt;|tool_response|&gt;<br>
+            [1] "Astana is the capital of Kazakhstan. In 2019, it was renamed Nur-Sultan..."<br>
+            [2] "In September 2022, Kazakhstan renamed its capital back to Astana..."<br>
+            &lt;|/tool_response|&gt;
+          </div>
+
+          <div style="color:var(--accent2); margin:12px 0 8px;"><strong>── Turn 2: LLM 继续生成 ──</strong></div>
+          <div style="color:#c9d1d9">
+            &lt;|think|&gt; I now have enough information to answer. &lt;|/think|&gt;<br><br>
+            The capital of Kazakhstan is <strong>Astana</strong>. It was renamed to Nur-Sultan in 2019<br>
+            in honor of the former president, but was <strong>renamed back to Astana in September 2022</strong>.
+          </div>
+
+          <div style="color:var(--text-dim); margin-top:12px; font-style:italic;">
+            → 共 2 个 assistant turns, 1 次搜索调用, ~380 response tokens
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- E3 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 3</span>
+        <span class="step-title">Reward 计算</span>
+      </div>
+      <div class="step-body">
+        <p>对比模型回答与 ground truth <code>"Astana, renamed from Nur-Sultan back to Astana in 2022"</code>：</p>
+        <div class="card-grid">
+          <div class="info-card">
+            <h4 style="color:var(--accent3)">EM Score = 0</h4>
+            <p>答案不是完全匹配（模型更详细）</p>
+          </div>
+          <div class="info-card">
+            <h4 style="color:var(--accent)">F1 Score = 0.82</h4>
+            <p>共同 token: "Astana", "renamed", "back", "to", "Astana", "in", "2022" → 高召回率</p>
+          </div>
+        </div>
+        <p style="margin-top:10px">假设 <code>score_source=em</code>（默认），则该样本的最终 reward = <strong>0.0</strong>。<br>
+        若 <code>score_source=f1</code>，则 reward = <strong>0.82</strong>。</p>
+        <div class="code-block">
+<span class="cmt">// token_level_scores 张量 (简化示意):</span>
+<span class="cmt">// reward 放在 response 的最后一个有效 token 位置</span>
+token_level_scores = [<span class="num">0, 0, 0, ..., 0, 0.82, 0, 0, ..., 0</span>]
+<span class="cmt">//                                      ↑ 最终 token 位置</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- E4 -->
+    <div class="flow-step purple">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 4</span>
+        <span class="step-title">Log Prob & KL 计算</span>
+      </div>
+      <div class="step-body">
+        <div class="code-block">
+<span class="cmt">// Actor 当前策略计算每个 token 的 log prob</span>
+<span class="var">old_log_prob</span> = actor.compute_log_prob(response_tokens)
+<span class="cmt">// → [-2.3, -1.5, -0.8, -3.1, ...]  (380 tokens)</span>
+
+<span class="cmt">// 参考策略（冻结的初始模型）计算 log prob</span>
+<span class="var">ref_log_prob</span> = ref_policy.compute_log_prob(response_tokens)
+<span class="cmt">// → [-2.1, -1.6, -0.9, -2.8, ...]</span>
+
+<span class="cmt">// KL 散度 (逐 token)</span>
+<span class="var">kl</span> = old_log_prob - ref_log_prob
+<span class="cmt">// → [-0.2, 0.1, 0.1, -0.3, ...]</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- E5 -->
+    <div class="flow-step">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 5</span>
+        <span class="step-title">Critic Value 估计 & GAE</span>
+      </div>
+      <div class="step-body">
+        <div class="code-block">
+<span class="cmt">// Critic 对每个 token 位置给出 value 估计</span>
+<span class="var">values</span> = critic.compute_values(response_tokens)
+<span class="cmt">// → [0.15, 0.18, 0.22, ..., 0.45, 0.60, ...]</span>
+
+<span class="cmt">// GAE 从后往前递推 advantage</span>
+<span class="cmt">// 在 reward=0.82 的 token 处: delta = 0.82 + 0 - 0.60 = 0.22</span>
+<span class="cmt">// 前面的 token: delta = 0 + V(t+1) - V(t), 再乘以 gamma*lambda 递推</span>
+<span class="var">advantages</span> = [<span class="num">0.05, 0.06, 0.08, ..., 0.15, 0.22</span>]
+<span class="cmt">// → response 末尾的 token advantage 最大（接近 reward 位置）</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- E6 -->
+    <div class="flow-step pink">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 6</span>
+        <span class="step-title">PPO Actor 更新</span>
+      </div>
+      <div class="step-body">
+        <div class="code-block">
+<span class="cmt">// 对这条样本的每个 assistant token:</span>
+<span class="var">new_log_prob</span> = actor.forward(response_tokens)
+<span class="var">ratio</span> = exp(new_log_prob - old_log_prob)  <span class="cmt">// ≈ 1.0 (初期)</span>
+
+<span class="cmt">// PPO clipped loss (对所有 256 条样本):</span>
+<span class="var">surr1</span> = ratio * advantages
+<span class="var">surr2</span> = clip(ratio, <span class="num">0.8</span>, <span class="num">1.2</span>) * advantages
+<span class="var">actor_loss</span> = -mean(min(surr1, surr2))
+
+<span class="cmt">// KL 正则化:</span>
+<span class="var">kl_loss</span> = <span class="num">0.001</span> * low_var_kl(new_log_prob, ref_log_prob)
+<span class="var">total_loss</span> = actor_loss + kl_loss
+
+<span class="cmt">// 梯度更新 (FSDP 分布式):</span>
+optimizer.step(lr=<span class="num">1e-6</span>)
+        </div>
+        <p style="margin-top:8px; color:var(--text-dim)">
+          <strong>直觉解释：</strong>如果这条样本得到了 0.82 的 F1 奖励（比平均水平高），
+          GAE 给出正的 advantage，PPO 会<strong class="hl3">增大生成相似搜索策略和回答的概率</strong>。
+          反之，如果回答质量差（advantage 为负），则降低该策略的概率。
+        </p>
+      </div>
+    </div>
+
+    <!-- E7 -->
+    <div class="flow-step green">
+      <div class="step-header">
+        <span class="step-num">EXAMPLE 7</span>
+        <span class="step-title">一个 Step 完成 → 下一轮</span>
+      </div>
+      <div class="step-body">
+        <ul>
+          <li>Metrics 记录到 WandB：reward/f1=0.65 (batch平均), actor/loss=-0.012, critic/loss=0.003</li>
+          <li>如果 global_step % 50 == 0，保存 checkpoint</li>
+          <li>如果 global_step % 500 == 0，在验证集上评估 EM/F1</li>
+          <li>加载下一个 batch，重复 Step 3.1 - 3.9</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final summary diagram -->
+  <div class="example-box" style="margin-top:24px;">
+    <h3>🔁 单 Step 完整数据流总结</h3>
+    <div class="diagram">
+      <div class="diagram-row">
+        <div class="d-box d-blue" style="min-width:100px;">256 Prompts</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-purple" style="min-width:160px;">SGLang Multi-Turn<br>Rollout (5 turns max)</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-green" style="min-width:100px;">256 Responses<br>+ Search Results</div>
+      </div>
+      <div class="d-arrow d-arrow-down">↓</div>
+      <div class="diagram-row">
+        <div class="d-box d-orange" style="min-width:100px;">Reward<br>EM/F1</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-blue" style="min-width:100px;">Old Log Prob<br>+ Ref Log Prob</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-purple" style="min-width:100px;">Critic Values</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-green" style="min-width:100px;">GAE<br>Advantages</div>
+      </div>
+      <div class="d-arrow d-arrow-down">↓</div>
+      <div class="diagram-row">
+        <div class="d-box d-pink" style="min-width:160px;">PPO Update<br>Critic → Actor</div>
+        <span class="d-arrow">→</span>
+        <div class="d-box d-orange" style="min-width:160px;">Log Metrics<br>Save Checkpoint</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== CONFIG REFERENCE ==================== -->
+<section class="section" id="config">
+  <div class="section-title">
+    <span class="icon" style="background:rgba(56,189,248,0.15)">📋</span>
+    关键参数速查表
+  </div>
+
+  <table class="reward-table">
+    <thead>
+      <tr>
+        <th>类别</th>
+        <th>参数</th>
+        <th>值</th>
+        <th>说明</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="5"><strong>数据</strong></td>
+        <td>train_batch_size</td>
+        <td>256</td>
+        <td>每个 training step 的样本数</td>
+      </tr>
+      <tr>
+        <td>max_prompt_length</td>
+        <td>4096</td>
+        <td>最大 prompt token 长度</td>
+      </tr>
+      <tr>
+        <td>max_response_length</td>
+        <td>4096</td>
+        <td>最大 response token 长度</td>
+      </tr>
+      <tr>
+        <td>return_raw_chat</td>
+        <td>true</td>
+        <td>保留原始对话格式（多轮必需）</td>
+      </tr>
+      <tr>
+        <td>truncation</td>
+        <td>error</td>
+        <td>超长时报错而非截断</td>
+      </tr>
+
+      <tr>
+        <td rowspan="6"><strong>Actor</strong></td>
+        <td>model.path</td>
+        <td>Qwen2.5-7B-Instruct</td>
+        <td>基础模型</td>
+      </tr>
+      <tr>
+        <td>optim.lr</td>
+        <td>1e-6</td>
+        <td>学习率</td>
+      </tr>
+      <tr>
+        <td>use_kl_loss</td>
+        <td>true</td>
+        <td>使用 KL 散度正则化</td>
+      </tr>
+      <tr>
+        <td>kl_loss_coef</td>
+        <td>0.001</td>
+        <td>KL 损失系数</td>
+      </tr>
+      <tr>
+        <td>param_offload</td>
+        <td>true</td>
+        <td>FSDP 参数 offload 到 CPU</td>
+      </tr>
+      <tr>
+        <td>optimizer_offload</td>
+        <td>true</td>
+        <td>FSDP 优化器状态 offload 到 CPU</td>
+      </tr>
+
+      <tr>
+        <td rowspan="5"><strong>Rollout</strong></td>
+        <td>name</td>
+        <td>sglang</td>
+        <td>使用 SGLang 推理引擎</td>
+      </tr>
+      <tr>
+        <td>max_model_len</td>
+        <td>15000</td>
+        <td>SGLang 最大上下文长度</td>
+      </tr>
+      <tr>
+        <td>gpu_memory_utilization</td>
+        <td>0.7</td>
+        <td>70% GPU 显存给 KV cache</td>
+      </tr>
+      <tr>
+        <td>multi_turn.max_assistant_turns</td>
+        <td>5</td>
+        <td>最多 5 轮 assistant 交互</td>
+      </tr>
+      <tr>
+        <td>n</td>
+        <td>1</td>
+        <td>每个 prompt 生成 1 个回复</td>
+      </tr>
+
+      <tr>
+        <td rowspan="3"><strong>训练</strong></td>
+        <td>total_epochs</td>
+        <td>2</td>
+        <td>总训练 epoch 数</td>
+      </tr>
+      <tr>
+        <td>save_freq</td>
+        <td>50</td>
+        <td>每 50 步保存 checkpoint</td>
+      </tr>
+      <tr>
+        <td>test_freq</td>
+        <td>500</td>
+        <td>每 500 步验证</td>
+      </tr>
+
+      <tr>
+        <td rowspan="2"><strong>算法</strong></td>
+        <td>adv_estimator</td>
+        <td>gae</td>
+        <td>使用 GAE 优势估计</td>
+      </tr>
+      <tr>
+        <td>use_kl_in_reward</td>
+        <td>false</td>
+        <td>KL 不加入 reward（用 loss 方式）</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <details style="margin-top:20px">
+    <summary>📄 完整启动命令（展开查看）</summary>
+    <div class="detail-body">
+      <div class="code-block" style="font-size:0.78rem">
+<span class="cmt"># 设置环境变量</span>
+<span class="kw">export</span> CONDA_BIN_PATH=<span class="str">/opt/conda/envs/verl/bin</span>
+<span class="kw">export</span> TRAIN_DATA=<span class="str">/data/search_train.parquet</span>
+<span class="kw">export</span> VAL_DATA=<span class="str">/data/search_val.parquet</span>
+<span class="kw">export</span> TOOL_CONFIG=<span class="str">/path/to/search_tool_config.yaml</span>
+<span class="kw">export</span> NUM_GPUS=<span class="num">8</span>
+<span class="kw">export</span> REWARD_MANAGER=<span class="str">naive</span>       <span class="cmt"># 或 naive_llm / execution_reward / info_reward_llm</span>
+<span class="kw">export</span> WANDB_ENTITY=<span class="str">my-team</span>
+<span class="kw">export</span> WANDB_EXPERIMENT_NAME=<span class="str">qwen7b-search-ppo-v1</span>
+
+<span class="cmt"># 启动训练</span>
+bash examples/release/run_search_ppo_example.sh
+      </div>
+    </div>
+  </details>
+</section>
+
+<!-- ==================== FOOTER ==================== -->
+<div style="text-align:center; padding:40px 0; border-top:1px solid var(--border); color:var(--text-dim); font-size:0.82rem;">
+  <p>Search-Augmented PPO Training Pipeline Visualization</p>
+  <p style="margin-top:4px;">Generated from <code>run_search_ppo_example.sh</code> · TIPS Project</p>
+</div>
+
+</div><!-- /container -->
+
+<script>
+// Smooth scroll & active nav
+document.querySelectorAll('.nav-bar a').forEach(link => {
+  link.addEventListener('click', e => {
+    e.preventDefault();
+    const target = document.querySelector(link.getAttribute('href'));
+    if (target) target.scrollIntoView({ behavior: 'smooth' });
+  });
+});
+const navLinks = document.querySelectorAll('.nav-bar a');
+const sections = document.querySelectorAll('.section');
+window.addEventListener('scroll', () => {
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.id;
+  });
+  navLinks.forEach(l => {
+    l.classList.toggle('active', l.getAttribute('href') === '#' + current);
+  });
+});
+</script>
+</body>
+</html>

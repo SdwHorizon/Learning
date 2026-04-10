@@ -1,0 +1,768 @@
+<html><head><link rel="stylesheet" type="text/css" href="https://unpkg.com/vditor@3.11.2/dist/index.css"/>
+<script src="https://unpkg.com/vditor@3.11.2/dist/js/i18n/zh_CN.js"></script>
+<script src="https://unpkg.com/vditor@3.11.2/dist/method.min.js"></script></head>
+<body><div class="vditor-reset" id="preview"><h1>SkillOrchestra Pipeline 详细流程指南</h1>
+<h2>目录</h2>
+<ul>
+<li><a href="#概述">概述</a></li>
+<li><a href="#整体流程图">整体流程图</a></li>
+<li><a href="#nq-数据集流程图">NQ 数据集流程图</a></li>
+<li><a href="#frames-数据集流程图">FRAMES 数据集流程图</a></li>
+<li><a href="#phase-0-explore-探索">Phase 0: Explore (探索)</a></li>
+<li><a href="#phase-1-learn-学习">Phase 1: Learn (学习)</a></li>
+<li><a href="#phase-2-select-选择">Phase 2: Select (选择)</a></li>
+<li><a href="#phase-3-test-测试">Phase 3: Test (测试)</a></li>
+</ul>
+<hr />
+<h2>概述</h2>
+<p>SkillOrchestra 是一个<strong>技能手册(Skill Handbook)自动学习和模型路由</strong>系统。它通过 4 个阶段的 pipeline 自动发现任务所需的技能分类、构建模型能力画像、选择最优路由策略，并在测试集上验证效果。</p>
+<p>支持两种任务类型：</p>
+<ul>
+<li><strong>NQ (Model Routing)</strong>: 针对 QA 基准数据集（如 Natural Questions），在多个 LLM 之间做路由选择</li>
+<li><strong>FRAMES (Agent Orchestration)</strong>: 针对多步骤推理任务，在 Agent 的多个阶段（搜索/推理/回答）之间做模型路由</li>
+</ul>
+<hr />
+<h2>整体流程图</h2>
+<div class="language-mermaid">flowchart TB
+    subgraph Pipeline[&quot;SkillOrchestra Pipeline&quot;]
+        direction TB
+        
+        A[&quot;Phase 0: Explore&lt;br/&gt;探索阶段&quot;] --&gt; B[&quot;Phase 1: Learn&lt;br/&gt;学习阶段&quot;]
+        B --&gt; C[&quot;Phase 2: Select&lt;br/&gt;选择阶段&quot;]
+        C --&gt; D[&quot;Phase 3: Test&lt;br/&gt;测试阶段&quot;]
+    end
+    
+    subgraph Explore_Detail[&quot;Explore 详情&quot;]
+        A1[&quot;加载数据集&quot;] --&gt; A2[&quot;对每个模型运行推理&quot;]
+        A2 --&gt; A3[&quot;评估正确性&quot;]
+        A3 --&gt; A4[&quot;输出 ExplorationBundle&quot;]
+    end
+    
+    subgraph Learn_Detail[&quot;Learn 详情&quot;]
+        B1[&quot;Phase 1a: Skill Discovery&lt;br/&gt;LLM 发现技能分类&quot;] --&gt; B2[&quot;Phase 1b: Profile Construction&lt;br/&gt;构建模型能力画像&quot;]
+        B2 --&gt; B3[&quot;Phase 2: Refinement&lt;br/&gt;迭代优化（合并/拆分技能）&quot;]
+        B3 --&gt; B4[&quot;输出 SkillHandbook&quot;]
+    end
+    
+    subgraph Select_Detail[&quot;Select 详情&quot;]
+        C1[&quot;生成候选 Handbook&lt;br/&gt;（不同粒度深度）&quot;] --&gt; C2[&quot;在验证集上 Live 评估&quot;]
+        C2 --&gt; C3[&quot;Pareto 最优选择&quot;]
+        C3 --&gt; C4[&quot;输出最佳 Handbook&quot;]
+    end
+    
+    subgraph Test_Detail[&quot;Test 详情&quot;]
+        D1[&quot;加载最佳 Handbook&quot;] --&gt; D2[&quot;在测试集上运行路由推理&quot;]
+        D2 --&gt; D3[&quot;计算 EM / Accuracy / Cost&quot;]
+        D3 --&gt; D4[&quot;输出测试结果&quot;]
+    end
+    
+    A --&gt; Explore_Detail
+    B --&gt; Learn_Detail
+    C --&gt; Select_Detail
+    D --&gt; Test_Detail
+</div>
+<hr />
+<h2>NQ 数据集流程图</h2>
+<div class="language-mermaid">flowchart TB
+    subgraph NQ_Pipeline[&quot;NQ (Model Routing) Pipeline&quot;]
+        direction TB
+        
+        E0[&quot;输入: nq_validation_qwen 数据集&lt;br/&gt;Pool Models: gemma-2-9b-it, qwen3-30b-a3b,&lt;br/&gt;mistral-large, qwen3-8b, llama-3.1-8b, llama-3.1-70b&quot;]
+        
+        E0 --&gt; E1[&quot;Phase 0: Explore&quot;]
+        E1 --&gt; |&quot;model_routing/explore.py&quot;| E1a[&quot;对每个问题 × 每个模型：&lt;br/&gt;1. 发送 query 到模型&lt;br/&gt;2. 获取 response&lt;br/&gt;3. 计算 exact_match&quot;]
+        E1a --&gt; E1b[&quot;输出: inference_results.jsonl&lt;br/&gt;每行 = 1个问题的所有模型结果&quot;]
+        
+        E1b --&gt; SPLIT[&quot;数据划分&lt;br/&gt;train_bundles + val_bundles&quot;]
+        
+        SPLIT --&gt; E2[&quot;Phase 1: Learn&quot;]
+        E2 --&gt; E2a[&quot;1a: Skill Discovery (LLM)&lt;br/&gt;分析对比轨迹 → 发现技能分类&lt;br/&gt;如: factual_recall, reasoning, entity_lookup&quot;]
+        E2a --&gt; E2b[&quot;1b: Profile Construction&lt;br/&gt;对每个 (model, skill):&lt;br/&gt;alpha += success, beta += fail&lt;br/&gt;→ Beta 分布能力估计&quot;]
+        E2b --&gt; E2c[&quot;2: Refinement (迭代)&lt;br/&gt;拆分高方差技能 / 合并相似技能&lt;br/&gt;重新构建 profile → 评估路由准确率&quot;]
+        E2c --&gt; E2d[&quot;输出: SkillHandbook&lt;br/&gt;技能目录 + 模型能力画像&quot;]
+        
+        E2d --&gt; E3[&quot;Phase 2: Select&quot;]
+        E3 --&gt; E3a[&quot;生成候选 Handbook&lt;br/&gt;不同深度组合 (depth=0,1,2...)&quot;]
+        E3a --&gt; E3b[&quot;Live 评估: test_skill_routing.py&lt;br/&gt;在 val 数据上运行真实路由&lt;br/&gt;router_model=qwen2.5-3b-instruct&quot;]
+        E3b --&gt; E3c[&quot;Pareto 选择&lt;br/&gt;score = accuracy - λ × cost&quot;]
+        E3c --&gt; E3d[&quot;输出: 最佳候选 Handbook&quot;]
+        
+        E3d --&gt; E4[&quot;Phase 3: Test&quot;]
+        E4 --&gt; E4a[&quot;test_skill_routing.py&lt;br/&gt;在 nq_test_qwen 上运行&quot;]
+        E4a --&gt; E4b[&quot;输出: EM, F1, Cost, Summary&quot;]
+    end
+</div>
+<hr />
+<h2>FRAMES 数据集流程图</h2>
+<div class="language-mermaid">flowchart TB
+    subgraph FRAMES_Pipeline[&quot;FRAMES (Agent Orchestration) Pipeline&quot;]
+        direction TB
+        
+        F0[&quot;输入: frames_train.jsonl (100 samples)&lt;br/&gt;3 个阶段 × 多个模型:&lt;br/&gt;search: search-1, search-2&lt;br/&gt;code: reasoner-1, reasoner-2, reasoner-3&lt;br/&gt;answer: answer-1, answer-2, answer-3, answer-math-1&quot;]
+        
+        F0 --&gt; F1[&quot;Phase 0: Explore&quot;]
+        F1 --&gt; F1a[&quot;对每个阶段/模型组合:&lt;br/&gt;固定其他阶段默认模型,&lt;br/&gt;变换当前阶段的模型&lt;br/&gt;运行 eval_frames.py&quot;]
+        F1a --&gt; F1b[&quot;输出: exploration/&lt;stage&gt;/&lt;model&gt;/&lt;query_id&gt;.json&lt;br/&gt;每个文件包含完整执行轨迹&quot;]
+        
+        F1b --&gt; FSPLIT[&quot;数据划分&lt;br/&gt;train_bundles + val_bundles&quot;]
+        
+        FSPLIT --&gt; F2[&quot;Phase 1: Learn&quot;]
+        F2 --&gt; F2a[&quot;1a: Skill Discovery (LLM)&lt;br/&gt;使用 agent_orchestration prompt&lt;br/&gt;分析每个 stage 的成功/失败模式&lt;br/&gt;如: search.web_retrieval, code.multi_step_reasoning&quot;]
+        F2a --&gt; F2b[&quot;1b: Profile Construction&lt;br/&gt;对每个 (agent, mode, skill):&lt;br/&gt;更新 Beta 分布&lt;br/&gt;+ 成本统计&quot;]
+        F2b --&gt; F2c[&quot;2: Refinement (迭代)&lt;br/&gt;运行 eval_frames.py 评估路由准确率&lt;br/&gt;拆分/合并技能&quot;]
+        F2c --&gt; F2d[&quot;输出: SkillHandbook&lt;br/&gt;3 个 mode (search/code/answer) 的技能+画像&quot;]
+        
+        F2d --&gt; F3[&quot;Phase 2: Select&quot;]
+        F3 --&gt; F3a[&quot;生成候选 Handbook&lt;br/&gt;跨 mode 深度组合:&lt;br/&gt;如 search0_code0_answer0,&lt;br/&gt;search1_code2_answer1, ...&quot;]
+        F3a --&gt; F3b[&quot;Live 评估: eval_frames.py&lt;br/&gt;对每个候选在 val 上运行&lt;br/&gt;真实 Agent 执行&quot;]
+        F3b --&gt; F3c[&quot;Pareto 选择&lt;br/&gt;score = accuracy - λ × cost&quot;]
+        F3c --&gt; F3d[&quot;输出: 最佳候选 Handbook&quot;]
+        
+        F3d --&gt; F4[&quot;Phase 3: Test&quot;]
+        F4 --&gt; F4a[&quot;eval_frames.py&lt;br/&gt;在 frames_test.jsonl 上运行&quot;]
+        F4a --&gt; F4b[&quot;输出: Accuracy, Cost, 每个问题的详细结果&quot;]
+    end
+</div>
+<hr />
+<h2>Phase 0: Explore (探索)</h2>
+<h3>目标</h3>
+<p>在训练数据集上运行所有候选模型/Agent，收集每个问题在不同模型配置下的执行结果，形成 <strong>ExplorationBundle</strong>（探索包）。</p>
+<h3>NQ 数据集的 Explore</h3>
+<p><strong>调用链</strong>: <code>pipeline.py</code> → <code>model_routing/explore.py</code></p>
+<p><strong>流程</strong>:</p>
+<ol>
+<li>从 HuggingFace 加载 NQ 数据集（如 <code>nq_validation_qwen</code>）</li>
+<li>对 Pool 中每个模型（6个）发送每个问题</li>
+<li>收集模型回答，计算 exact_match 分数</li>
+<li>保存为 <code>inference_results.jsonl</code></li>
+</ol>
+<p><strong>样例输入/输出</strong>:</p>
+<pre><code class="language-json">// inference_results.jsonl 中一行（一个问题）
+{
+  &quot;sample_id&quot;: &quot;nq_001&quot;,
+  &quot;question&quot;: &quot;Who wrote the novel Pride and Prejudice?&quot;,
+  &quot;ground_truths&quot;: [&quot;Jane Austen&quot;],
+  &quot;model_results&quot;: {
+    &quot;gemma-2-9b-it&quot;: {
+      &quot;response&quot;: &quot;Jane Austen&quot;,
+      &quot;exact_match&quot;: 1.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 12,
+      &quot;total_cost&quot;: 0.00018
+    },
+    &quot;qwen3-30b-a3b&quot;: {
+      &quot;response&quot;: &quot;Jane Austen wrote Pride and Prejudice.&quot;,
+      &quot;exact_match&quot;: 1.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 28,
+      &quot;total_cost&quot;: 0.00045
+    },
+    &quot;llama-3.1-8b-instruct&quot;: {
+      &quot;response&quot;: &quot;Pride and Prejudice was written by Jane Austin.&quot;,
+      &quot;exact_match&quot;: 0.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 35,
+      &quot;total_cost&quot;: 0.00022
+    },
+    &quot;mistral-large-latest&quot;: {
+      &quot;response&quot;: &quot;Jane Austen&quot;,
+      &quot;exact_match&quot;: 1.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 10,
+      &quot;total_cost&quot;: 0.00085
+    },
+    &quot;qwen3-8b&quot;: {
+      &quot;response&quot;: &quot;Jane Austen authored the novel Pride and Prejudice in 1813.&quot;,
+      &quot;exact_match&quot;: 1.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 42,
+      &quot;total_cost&quot;: 0.00028
+    },
+    &quot;llama-3.1-70b-instruct&quot;: {
+      &quot;response&quot;: &quot;Jane Austen&quot;,
+      &quot;exact_match&quot;: 1.0,
+      &quot;prompt_tokens&quot;: 52,
+      &quot;completion_tokens&quot;: 8,
+      &quot;total_cost&quot;: 0.0012
+    }
+  }
+}
+</code></pre>
+<p><strong>转换为 ExplorationBundle</strong>:</p>
+<pre><code class="language-python">ExplorationBundle(
+    query_id=&quot;nq_001&quot;,
+    query=&quot;Who wrote the novel Pride and Prejudice?&quot;,
+    ground_truths=[&quot;Jane Austen&quot;],
+    trajectories=[
+        ExecutionTrace(varied_mode=&quot;routing&quot;, varied_agent_id=&quot;gemma-2-9b-it&quot;,
+                       task_success=True, total_cost_usd=0.00018, final_answer=&quot;Jane Austen&quot;),
+        ExecutionTrace(varied_mode=&quot;routing&quot;, varied_agent_id=&quot;qwen3-30b-a3b&quot;,
+                       task_success=True, total_cost_usd=0.00045, ...),
+        ExecutionTrace(varied_mode=&quot;routing&quot;, varied_agent_id=&quot;llama-3.1-8b-instruct&quot;,
+                       task_success=False, total_cost_usd=0.00022, ...),
+        # ... 其他模型
+    ]
+)
+</code></pre>
+<h3>FRAMES 数据集的 Explore</h3>
+<p><strong>调用链</strong>: <code>pipeline.py</code> → <code>orchestration/eval_frames.py</code>（多次调用，每次变换一个阶段的模型）</p>
+<p><strong>流程</strong>:</p>
+<ol>
+<li>加载 <code>frames_train.jsonl</code>（100个问题）</li>
+<li>对 3 个阶段 × N 个模型的每种组合：
+<ul>
+<li><strong>search 阶段</strong>: 固定 code=reasoner-1, answer=answer-1, 变换 search={search-1, search-2}</li>
+<li><strong>code 阶段</strong>: 固定 search=search-1, answer=answer-1, 变换 code={reasoner-1, reasoner-2, reasoner-3}</li>
+<li><strong>answer 阶段</strong>: 固定 search=search-1, code=reasoner-1, 变换 answer={answer-1, answer-2, answer-3, answer-math-1}</li>
+</ul>
+</li>
+<li>每次运行完整 Agent pipeline（搜索→推理→回答，最多 max_rounds 轮）</li>
+<li>保存每个问题的执行轨迹到 <code>exploration/&lt;stage&gt;/&lt;model&gt;/&lt;query_id&gt;.json</code></li>
+</ol>
+<p><strong>样例输出</strong>（<code>exploration/search/search-1/wiki____367.json</code>）:</p>
+<pre><code class="language-json">{
+  &quot;correct&quot;: true,
+  &quot;all_tool_calls&quot;: [
+    [
+      {&quot;name&quot;: &quot;web_search&quot;, &quot;arguments&quot;: {&quot;query&quot;: &quot;population of Tokyo 2023&quot;, &quot;model&quot;: &quot;search-1&quot;}},
+      {&quot;name&quot;: &quot;code_interpreter&quot;, &quot;arguments&quot;: {&quot;code&quot;: &quot;result = 13960000&quot;, &quot;model&quot;: &quot;reasoner-1&quot;}}
+    ],
+    [
+      {&quot;name&quot;: &quot;provide_answer&quot;, &quot;arguments&quot;: {&quot;answer&quot;: &quot;13.96 million&quot;, &quot;model&quot;: &quot;answer-1&quot;}}
+    ]
+  ],
+  &quot;costs&quot;: {
+    &quot;total_cost_routed_all_tokens&quot;: 0.0234,
+    &quot;total_cost_completion_only&quot;: 0.0089,
+    &quot;search-1&quot;: {&quot;prompt_tokens&quot;: 1200, &quot;completion_tokens&quot;: 350, &quot;cost&quot;: 0.008},
+    &quot;reasoner-1&quot;: {&quot;prompt_tokens&quot;: 800, &quot;completion_tokens&quot;: 200, &quot;cost&quot;: 0.006},
+    &quot;answer-1&quot;: {&quot;prompt_tokens&quot;: 600, &quot;completion_tokens&quot;: 100, &quot;cost&quot;: 0.004}
+  }
+}
+</code></pre>
+<p><strong>转换为 ExplorationBundle</strong>:</p>
+<pre><code class="language-python">ExplorationBundle(
+    query_id=&quot;wiki____367&quot;,
+    query=&quot;What is the population of Tokyo?&quot;,
+    ground_truths=[&quot;13.96 million&quot;],
+    trajectories=[
+        # search 阶段变换
+        ExecutionTrace(varied_mode=&quot;search&quot;, varied_agent_id=&quot;search-1&quot;,
+                       task_success=True, total_cost_usd=0.0234,
+                       steps=[
+                           ExecutionStep(mode=&quot;search&quot;, agent_id=&quot;search-1&quot;, ...),
+                           ExecutionStep(mode=&quot;code&quot;, agent_id=&quot;reasoner-1&quot;, ...),
+                           ExecutionStep(mode=&quot;answer&quot;, agent_id=&quot;answer-1&quot;, ...),
+                       ]),
+        ExecutionTrace(varied_mode=&quot;search&quot;, varied_agent_id=&quot;search-2&quot;,
+                       task_success=False, total_cost_usd=0.0198, ...),
+        # code 阶段变换
+        ExecutionTrace(varied_mode=&quot;code&quot;, varied_agent_id=&quot;reasoner-1&quot;,
+                       task_success=True, ...),
+        ExecutionTrace(varied_mode=&quot;code&quot;, varied_agent_id=&quot;reasoner-2&quot;,
+                       task_success=True, ...),
+        # answer 阶段变换
+        ExecutionTrace(varied_mode=&quot;answer&quot;, varied_agent_id=&quot;answer-1&quot;,
+                       task_success=True, ...),
+        ExecutionTrace(varied_mode=&quot;answer&quot;, varied_agent_id=&quot;answer-math-1&quot;,
+                       task_success=False, ...),
+    ]
+)
+</code></pre>
+<hr />
+<h2>Phase 1: Learn (学习)</h2>
+<h3>目标</h3>
+<p>从探索数据中<strong>自动学习技能分类体系</strong>（Skill Taxonomy）并<strong>构建每个模型的能力画像</strong>（Agent Profile）。</p>
+<h3>内部子阶段</h3>
+<h4>Phase 1a: Skill Discovery（技能发现）</h4>
+<p><strong>调用链</strong>: <code>LearningPipeline.run()</code> → <code>SkillDiscoverer.discover_from_bundles()</code></p>
+<p>使用 LLM（如 GPT-5）分析探索轨迹中的成功/失败对比，发现任务所需的技能分类。</p>
+<p><strong>NQ 样例</strong>:</p>
+<p>输入给 LLM 的 prompt 包含对比证据：</p>
+<pre><code>Model A (gemma-2-9b-it) answered correctly: &quot;Jane Austen&quot;
+Model B (llama-3.1-8b-instruct) answered incorrectly: &quot;Jane Austin&quot; (misspelling)
+
+Model A (qwen3-8b) answered correctly on &quot;What is quantum entanglement?&quot;
+Model B (gemma-2-9b-it) answered incorrectly on the same question.
+</code></pre>
+<p>LLM 输出发现的技能分类：</p>
+<pre><code class="language-json">{
+  &quot;categories&quot;: [
+    {
+      &quot;name&quot;: &quot;Factual Knowledge&quot;,
+      &quot;skills&quot;: [
+        {
+          &quot;skill_id&quot;: &quot;routing.factual_recall&quot;,
+          &quot;name&quot;: &quot;Factual Recall&quot;,
+          &quot;description&quot;: &quot;Direct factual questions about people, places, dates&quot;,
+          &quot;indicators&quot;: [&quot;who&quot;, &quot;when&quot;, &quot;where&quot;, &quot;what year&quot;, &quot;born&quot;],
+          &quot;examples&quot;: [&quot;Who wrote Pride and Prejudice?&quot;, &quot;When was the Eiffel Tower built?&quot;]
+        },
+        {
+          &quot;skill_id&quot;: &quot;routing.entity_recognition&quot;,
+          &quot;name&quot;: &quot;Entity Recognition&quot;,
+          &quot;description&quot;: &quot;Questions requiring precise entity names, spellings&quot;,
+          &quot;indicators&quot;: [&quot;name of&quot;, &quot;called&quot;, &quot;known as&quot;, &quot;titled&quot;],
+          &quot;examples&quot;: [&quot;What is the capital of France?&quot;]
+        }
+      ]
+    },
+    {
+      &quot;name&quot;: &quot;Reasoning&quot;,
+      &quot;skills&quot;: [
+        {
+          &quot;skill_id&quot;: &quot;routing.multi_hop_reasoning&quot;,
+          &quot;name&quot;: &quot;Multi-hop Reasoning&quot;,
+          &quot;description&quot;: &quot;Questions requiring chaining multiple facts&quot;,
+          &quot;indicators&quot;: [&quot;how many&quot;, &quot;compare&quot;, &quot;relationship between&quot;],
+          &quot;examples&quot;: [&quot;How many countries border both France and Germany?&quot;]
+        }
+      ]
+    }
+  ]
+}
+</code></pre>
+<p><strong>FRAMES 样例</strong>:</p>
+<p>使用 <code>agent_orchestration</code> prompt，对每个 stage 分析：</p>
+<pre><code class="language-json">{
+  &quot;categories&quot;: [
+    {
+      &quot;stage&quot;: &quot;search&quot;,
+      &quot;name&quot;: &quot;Web Retrieval Skills&quot;,
+      &quot;skills&quot;: [
+        {
+          &quot;id&quot;: &quot;search.precise_entity_lookup&quot;,
+          &quot;name&quot;: &quot;Precise Entity Lookup&quot;,
+          &quot;description&quot;: &quot;Finding specific factual data points (dates, numbers, names)&quot;,
+          &quot;indicators&quot;: [&quot;specific date&quot;, &quot;exact number&quot;, &quot;person name&quot;],
+          &quot;examples&quot;: [&quot;What year was X founded?&quot;]
+        },
+        {
+          &quot;id&quot;: &quot;search.multi_source_aggregation&quot;,
+          &quot;name&quot;: &quot;Multi-source Aggregation&quot;,
+          &quot;description&quot;: &quot;Combining information from multiple search results&quot;,
+          &quot;indicators&quot;: [&quot;compare&quot;, &quot;list all&quot;, &quot;how many&quot;],
+          &quot;examples&quot;: [&quot;List all Nobel Prize winners from Japan&quot;]
+        }
+      ]
+    },
+    {
+      &quot;stage&quot;: &quot;code&quot;,
+      &quot;name&quot;: &quot;Reasoning Skills&quot;,
+      &quot;skills&quot;: [
+        {
+          &quot;id&quot;: &quot;code.numerical_computation&quot;,
+          &quot;name&quot;: &quot;Numerical Computation&quot;,
+          &quot;description&quot;: &quot;Math calculations, unit conversions, date arithmetic&quot;,
+          &quot;indicators&quot;: [&quot;calculate&quot;, &quot;how many years&quot;, &quot;difference between&quot;],
+          &quot;examples&quot;: [&quot;How many years between 1776 and 1945?&quot;]
+        }
+      ]
+    },
+    {
+      &quot;stage&quot;: &quot;answer&quot;,
+      &quot;name&quot;: &quot;Answer Synthesis Skills&quot;,
+      &quot;skills&quot;: [
+        {
+          &quot;id&quot;: &quot;answer.concise_extraction&quot;,
+          &quot;name&quot;: &quot;Concise Extraction&quot;,
+          &quot;description&quot;: &quot;Extracting brief, exact answers from context&quot;,
+          &quot;indicators&quot;: [&quot;who&quot;, &quot;what&quot;, &quot;name&quot;],
+          &quot;examples&quot;: [&quot;Who is the CEO of Apple?&quot;]
+        }
+      ]
+    }
+  ]
+}
+</code></pre>
+<h4>Phase 1b: Profile Construction（能力画像构建）</h4>
+<p><strong>调用链</strong>: <code>AgentProfiler.build_profiles()</code></p>
+<p>对每个 (query, model, skill) 组合，用 LLM 识别该问题激活了哪些技能，然后更新 Beta 分布：</p>
+<pre><code>对于 query = &quot;Who wrote Pride and Prejudice?&quot;
+LLM 识别激活技能: [factual_recall: 0.8, entity_recognition: 0.2]
+
+gemma-2-9b-it: 回答正确 ✓
+  → factual_recall: alpha += 0.8, beta += 0
+  → entity_recognition: alpha += 0.2, beta += 0
+
+llama-3.1-8b-instruct: 回答错误 ✗  
+  → factual_recall: alpha += 0, beta += 0.8
+  → entity_recognition: alpha += 0, beta += 0.2
+</code></pre>
+<p><strong>NQ Profile 样例</strong>:</p>
+<pre><code class="language-json">{
+  &quot;agent_id&quot;: &quot;gemma-2-9b-it&quot;,
+  &quot;mode&quot;: &quot;routing&quot;,
+  &quot;model_name&quot;: &quot;gemma-2-9b-it&quot;,
+  &quot;skill_competence&quot;: {
+    &quot;routing.factual_recall&quot;: {
+      &quot;alpha&quot;: 18.5,
+      &quot;beta&quot;: 3.2,
+      &quot;mean&quot;: 0.852,
+      &quot;total_observations&quot;: 21.7
+    },
+    &quot;routing.multi_hop_reasoning&quot;: {
+      &quot;alpha&quot;: 8.1,
+      &quot;beta&quot;: 9.4,
+      &quot;mean&quot;: 0.463,
+      &quot;total_observations&quot;: 17.5
+    },
+    &quot;routing.entity_recognition&quot;: {
+      &quot;alpha&quot;: 15.0,
+      &quot;beta&quot;: 2.8,
+      &quot;mean&quot;: 0.843,
+      &quot;total_observations&quot;: 17.8
+    }
+  },
+  &quot;cost_stats&quot;: {
+    &quot;avg_prompt_tokens&quot;: 52,
+    &quot;avg_completion_tokens&quot;: 25,
+    &quot;avg_cost_usd&quot;: 0.00020,
+    &quot;total_executions&quot;: 20
+  }
+}
+</code></pre>
+<p><strong>FRAMES Profile 样例</strong>:</p>
+<pre><code class="language-json">{
+  &quot;agent_id&quot;: &quot;search-1&quot;,
+  &quot;mode&quot;: &quot;search&quot;,
+  &quot;model_name&quot;: &quot;Llama-3.1-8B&quot;,
+  &quot;skill_competence&quot;: {
+    &quot;search.precise_entity_lookup&quot;: {
+      &quot;alpha&quot;: 14.2,
+      &quot;beta&quot;: 4.8,
+      &quot;mean&quot;: 0.747
+    },
+    &quot;search.multi_source_aggregation&quot;: {
+      &quot;alpha&quot;: 6.5,
+      &quot;beta&quot;: 8.5,
+      &quot;mean&quot;: 0.433
+    }
+  }
+}
+</code></pre>
+<h4>Phase 2: Refinement（优化）</h4>
+<p><strong>调用链</strong>: <code>HandbookRefiner.refine()</code> (最多 <code>max_refinement_rounds</code> 轮)</p>
+<p>每轮：</p>
+<ol>
+<li><strong>拆分(Split)</strong>: 找方差过高的技能（某些模型表现不一致），用 LLM 拆分为更细粒度的子技能</li>
+<li><strong>合并(Merge)</strong>: 找两个相似的技能（模型在两个技能上表现几乎相同），合并为一个</li>
+<li>重新 build_profiles，评估路由准确率</li>
+</ol>
+<p><strong>样例</strong> — 拆分:</p>
+<pre><code>技能 &quot;routing.factual_recall&quot; 方差过大 (σ² = 0.22)
+  → gemma-2-9b-it: 85% (擅长)
+  → qwen3-8b: 90% (擅长) 
+  → llama-3.1-8b: 45% (不擅长，但在人物相关问题上好)
+
+LLM 分析后拆分为:
+  → &quot;routing.factual_recall.person_facts&quot; (人物事实)
+  → &quot;routing.factual_recall.science_facts&quot; (科学事实)
+  → &quot;routing.factual_recall.geography_facts&quot; (地理事实)
+</code></pre>
+<p><strong>样例</strong> — 合并:</p>
+<pre><code>技能 &quot;routing.entity_recognition&quot; 和 &quot;routing.precise_naming&quot; 
+所有模型表现几乎一致 (Δ &lt; 0.05)
+  → 合并为 &quot;routing.entity_recognition&quot;
+</code></pre>
+<hr />
+<h2>Phase 2: Select (选择)</h2>
+<h3>目标</h3>
+<p>从完整的 SkillHandbook 中生成不同粒度的候选版本，通过 <strong>Live 评估 + Pareto 选择</strong> 找到最优的 Handbook。</p>
+<h3>候选生成</h3>
+<p>根据技能层级深度生成候选：</p>
+<pre><code>假设 Handbook 有以下技能树:
+
+routing (NQ):
+  depth=0: routing.general (1 个技能，最粗)
+  depth=1: routing.factual_recall, routing.reasoning, routing.entity (3 个技能)
+  depth=2: routing.factual_recall.person, routing.factual_recall.science, ... (8 个技能，最细)
+
+FRAMES (跨 3 个 mode):
+  search: depth 0~2
+  code:   depth 0~1
+  answer: depth 0~2
+
+候选 = 各 mode 深度的笛卡尔积:
+  search0_code0_answer0 (最粗, 3 个技能)
+  search0_code0_answer1 
+  search0_code0_answer2
+  search0_code1_answer0
+  search1_code0_answer0
+  ...
+  search2_code1_answer2 (最细, 可能 15+ 个技能)
+</code></pre>
+<h3>Live 评估</h3>
+<p><strong>NQ</strong>: 对每个候选 Handbook，运行 <code>test_skill_routing.py</code> 在验证集上做真实的 LLM 路由推理：</p>
+<pre><code>候选 &quot;depth0&quot;:  3 skills → acc=62.0%, cost=$0.0003
+候选 &quot;depth1&quot;:  8 skills → acc=71.5%, cost=$0.0004  
+候选 &quot;depth2&quot;: 15 skills → acc=73.0%, cost=$0.0005
+</code></pre>
+<p><strong>FRAMES</strong>: 对每个候选，运行 <code>eval_frames.py</code> 在验证集上做真实 Agent 执行：</p>
+<pre><code>候选 &quot;search0_code0_answer0&quot;: acc=58%, cost=$0.035
+候选 &quot;search1_code1_answer1&quot;: acc=67%, cost=$0.042
+候选 &quot;search2_code1_answer2&quot;: acc=70%, cost=$0.051
+</code></pre>
+<h3>Pareto 选择</h3>
+<pre><code>score = accuracy - λ_cost × avg_cost
+
+当 λ_cost = 0 (默认): 纯选准确率最高的
+当 λ_cost &gt; 0: 权衡准确率和成本
+
+NQ 样例 (λ=0):
+  选择 depth2 (acc=73.0%)
+
+FRAMES 样例 (λ=0):
+  选择 search2_code1_answer2 (acc=70%)
+</code></pre>
+<p><strong>样例输出</strong> (<code>selection_results.json</code>):</p>
+<pre><code class="language-json">[
+  {
+    &quot;name&quot;: &quot;search0_code0_answer0&quot;,
+    &quot;accuracy&quot;: 0.58,
+    &quot;avg_cost&quot;: 0.035,
+    &quot;num_skills&quot;: 3,
+    &quot;granularity&quot;: &quot;depth_map&quot;,
+    &quot;score&quot;: 0.58
+  },
+  {
+    &quot;name&quot;: &quot;search1_code1_answer1&quot;,
+    &quot;accuracy&quot;: 0.67,
+    &quot;avg_cost&quot;: 0.042,
+    &quot;num_skills&quot;: 8,
+    &quot;granularity&quot;: &quot;depth_map&quot;,
+    &quot;score&quot;: 0.67
+  },
+  {
+    &quot;name&quot;: &quot;search2_code1_answer2&quot;,
+    &quot;accuracy&quot;: 0.70,
+    &quot;avg_cost&quot;: 0.051,
+    &quot;num_skills&quot;: 12,
+    &quot;granularity&quot;: &quot;depth_map&quot;,
+    &quot;score&quot;: 0.70
+  }
+]
+</code></pre>
+<hr />
+<h2>Phase 3: Test (测试)</h2>
+<h3>目标</h3>
+<p>用选出的最优 Handbook 在<strong>独立测试集</strong>上评估最终性能。</p>
+<h3>NQ 测试流程</h3>
+<p><strong>调用链</strong>: <code>phase_test_model_routing()</code> → <code>model_routing/test_skill_routing.py</code></p>
+<ol>
+<li>将 SkillHandbook 转换为 RSL 格式 (<code>save_as_rsl</code>)</li>
+<li>加载测试数据集 <code>nq_test_qwen</code></li>
+<li>对每个测试问题：
+<ul>
+<li>Router (qwen2.5-3b-instruct) 分析问题 → 识别所需技能</li>
+<li>根据 Handbook 中的能力画像选择最佳模型</li>
+<li>调用选中模型获取回答</li>
+<li>计算 exact_match</li>
+</ul>
+</li>
+</ol>
+<p><strong>样例输出</strong> (<code>inference_results.jsonl</code> 中一行):</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;test_042&quot;,
+  &quot;question&quot;: &quot;What is the tallest building in the world?&quot;,
+  &quot;ground_truths&quot;: [&quot;Burj Khalifa&quot;],
+  &quot;answer&quot;: &quot;Burj Khalifa&quot;,
+  &quot;exact_match&quot;: 1.0,
+  &quot;f1&quot;: 1.0,
+  &quot;models_called&quot;: [&quot;qwen3-30b-a3b&quot;],
+  &quot;costs&quot;: {
+    &quot;router&quot;: 0.00012,
+    &quot;pool&quot;: 0.00045,
+    &quot;total&quot;: 0.00057
+  },
+  &quot;turns&quot;: [
+    {
+      &quot;routing_decision_logic&quot;: &quot;Identified skills: [factual_recall: 0.9]. Best model for factual_recall: qwen3-30b-a3b (mean=0.91)&quot;,
+      &quot;selected_model&quot;: &quot;qwen3-30b-a3b&quot;,
+      &quot;response&quot;: &quot;Burj Khalifa&quot;
+    }
+  ]
+}
+</code></pre>
+<p><strong>测试摘要</strong> (<code>summary.json</code>):</p>
+<pre><code class="language-json">{
+  &quot;total_samples&quot;: 500,
+  &quot;exact_match&quot;: 0.734,
+  &quot;f1&quot;: 0.812,
+  &quot;avg_cost&quot;: 0.00048,
+  &quot;total_cost&quot;: 0.24,
+  &quot;model_usage&quot;: {
+    &quot;gemma-2-9b-it&quot;: 185,
+    &quot;qwen3-30b-a3b&quot;: 142,
+    &quot;llama-3.1-70b-instruct&quot;: 88,
+    &quot;qwen3-8b&quot;: 52,
+    &quot;mistral-large-latest&quot;: 28,
+    &quot;llama-3.1-8b-instruct&quot;: 5
+  }
+}
+</code></pre>
+<h3>FRAMES 测试流程</h3>
+<p><strong>调用链</strong>: <code>phase_test_frames()</code> → <code>orchestration/eval_frames.py</code></p>
+<ol>
+<li>将 SkillHandbook 转换为 StageSkillHandbook 格式 (<code>save_as_stage_router</code>)</li>
+<li>加载测试样本 <code>frames_test.jsonl</code></li>
+<li>对每个测试问题：
+<ul>
+<li>Orchestrator (Qwen3-8B) 决定使用哪个工具/阶段</li>
+<li><strong>每次工具调用时</strong>: Handbook 根据问题技能选择该阶段最佳模型</li>
+<li>多轮执行（搜索→推理→回答，最多 max_rounds 轮）</li>
+<li>评估最终答案正确性</li>
+</ul>
+</li>
+</ol>
+<p><strong>样例输出</strong> (<code>wiki____042.json</code>):</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;wiki____042&quot;,
+  &quot;correct&quot;: true,
+  &quot;costs&quot;: {
+    &quot;total_cost_all_models_all_tokens&quot;: 0.0456,
+    &quot;total_cost_completion_only&quot;: 0.0178,
+    &quot;search-2&quot;: {&quot;prompt_tokens&quot;: 2400, &quot;completion_tokens&quot;: 800, &quot;cost&quot;: 0.015},
+    &quot;reasoner-1&quot;: {&quot;prompt_tokens&quot;: 1800, &quot;completion_tokens&quot;: 500, &quot;cost&quot;: 0.012},
+    &quot;answer-2&quot;: {&quot;prompt_tokens&quot;: 1200, &quot;completion_tokens&quot;: 200, &quot;cost&quot;: 0.008}
+  },
+  &quot;all_tool_calls&quot;: [
+    [{&quot;name&quot;: &quot;web_search&quot;, &quot;arguments&quot;: {&quot;query&quot;: &quot;historical population data&quot;, &quot;model&quot;: &quot;search-2&quot;}}],
+    [{&quot;name&quot;: &quot;code_interpreter&quot;, &quot;arguments&quot;: {&quot;code&quot;: &quot;pop_diff = 14000000 - 12000000&quot;, &quot;model&quot;: &quot;reasoner-1&quot;}}],
+    [{&quot;name&quot;: &quot;provide_answer&quot;, &quot;arguments&quot;: {&quot;answer&quot;: &quot;The population increased by 2 million.&quot;, &quot;model&quot;: &quot;answer-2&quot;}}]
+  ],
+  &quot;routing_decisions&quot;: {
+    &quot;search&quot;: {&quot;skill&quot;: &quot;search.multi_source_aggregation&quot;, &quot;selected&quot;: &quot;search-2&quot;, &quot;score&quot;: 0.82},
+    &quot;code&quot;: {&quot;skill&quot;: &quot;code.numerical_computation&quot;, &quot;selected&quot;: &quot;reasoner-1&quot;, &quot;score&quot;: 0.91},
+    &quot;answer&quot;: {&quot;skill&quot;: &quot;answer.concise_extraction&quot;, &quot;selected&quot;: &quot;answer-2&quot;, &quot;score&quot;: 0.87}
+  }
+}
+</code></pre>
+<p><strong>测试摘要</strong>:</p>
+<pre><code class="language-json">{
+  &quot;accuracy&quot;: 0.72,
+  &quot;correct&quot;: 72,
+  &quot;total&quot;: 100,
+  &quot;avg_cost&quot;: 0.041,
+  &quot;total_cost&quot;: 4.10,
+  &quot;routing_strategy&quot;: &quot;weighted_avg&quot;
+}
+</code></pre>
+<hr />
+<h2>完整数据流总结</h2>
+<div class="language-mermaid">flowchart LR
+    subgraph Data[&quot;数据&quot;]
+        D1[&quot;NQ Dataset&lt;br/&gt;or&lt;br/&gt;FRAMES samples&quot;]
+        D2[&quot;Test Dataset&quot;]
+    end
+    
+    subgraph Phase0[&quot;Phase 0: Explore&quot;]
+        E1[&quot;ExplorationBundle[]&lt;br/&gt;每个问题 × 每个模型的结果&quot;]
+    end
+    
+    subgraph Phase1[&quot;Phase 1: Learn&quot;]
+        L1[&quot;SkillHandbook&lt;br/&gt;├ Skills (技能分类)&lt;br/&gt;├ AgentProfiles (能力画像)&lt;br/&gt;└ ModeMetadata (路由洞察)&quot;]
+    end
+    
+    subgraph Phase2[&quot;Phase 2: Select&quot;]
+        S1[&quot;Best CandidateHandbook&lt;br/&gt;最优粒度的技能子集&quot;]
+    end
+    
+    subgraph Phase3[&quot;Phase 3: Test&quot;]
+        T1[&quot;Test Results&lt;br/&gt;├ accuracy / EM&lt;br/&gt;├ avg_cost&lt;br/&gt;└ model_usage&quot;]
+    end
+    
+    D1 --&gt; Phase0
+    Phase0 --&gt; |&quot;train split&quot;| Phase1
+    Phase0 --&gt; |&quot;val split&quot;| Phase2
+    Phase1 --&gt; Phase2
+    S1 --&gt; Phase3
+    D2 --&gt; Phase3
+    
+    Phase0 --&gt; E1
+    Phase1 --&gt; L1
+    Phase2 --&gt; S1
+    Phase3 --&gt; T1
+</div>
+<hr />
+<h2>关键区别: NQ vs FRAMES</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>NQ (Model Routing)</th>
+<th>FRAMES (Agent Orchestration)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>任务类型</strong></td>
+<td>单轮 QA</td>
+<td>多轮 Agent 推理</td>
+</tr>
+<tr>
+<td><strong>Mode</strong></td>
+<td>1 个 (routing)</td>
+<td>3 个 (search, code, answer)</td>
+</tr>
+<tr>
+<td><strong>Pool 模型</strong></td>
+<td>6 个通用 LLM</td>
+<td>9 个按阶段分组的专用模型</td>
+</tr>
+<tr>
+<td><strong>Explore 方式</strong></td>
+<td>每个模型直接回答问题</td>
+<td>固定其他阶段，变换一个阶段的模型</td>
+</tr>
+<tr>
+<td><strong>Explore 输出</strong></td>
+<td>inference_results.jsonl</td>
+<td>目录结构 stage/model/query.json</td>
+</tr>
+<tr>
+<td><strong>Test 工具</strong></td>
+<td>test_skill_routing.py</td>
+<td>eval_frames.py</td>
+</tr>
+<tr>
+<td><strong>路由决策点</strong></td>
+<td>1 次（选哪个模型回答）</td>
+<td>每次工具调用（选哪个模型执行）</td>
+</tr>
+<tr>
+<td><strong>成本结构</strong></td>
+<td>单次 LLM 调用成本</td>
+<td>多轮多模型累计成本</td>
+</tr>
+<tr>
+<td><strong>Handbook 格式</strong></td>
+<td>RSL JSON</td>
+<td>StageSkillHandbook JSON</td>
+</tr>
+</tbody>
+</table>
+<pre><code>
+</code></pre>
+</div>
+<script>
+    const previewElement = document.getElementById('preview')
+    Vditor.setContentTheme('light', 'https://unpkg.com/vditor@3.11.2/dist/css/content-theme');
+    Vditor.codeRender(previewElement);
+    Vditor.highlightRender({"enable":true,"lineNumber":false,"defaultLang":"","style":"github"}, previewElement, 'https://unpkg.com/vditor@3.11.2');
+    Vditor.mathRender(previewElement, {
+        cdn: 'https://unpkg.com/vditor@3.11.2',
+        math: {"engine":"KaTeX","inlineDigit":false,"macros":{}},
+    });
+    Vditor.mermaidRender(previewElement, 'https://unpkg.com/vditor@3.11.2', 'classic');
+    Vditor.SMILESRender(previewElement, 'https://unpkg.com/vditor@3.11.2', 'classic');
+    Vditor.markmapRender(previewElement, 'https://unpkg.com/vditor@3.11.2');
+    Vditor.flowchartRender(previewElement, 'https://unpkg.com/vditor@3.11.2');
+    Vditor.graphvizRender(previewElement, 'https://unpkg.com/vditor@3.11.2');
+    Vditor.chartRender(previewElement, 'https://unpkg.com/vditor@3.11.2', 'classic');
+    Vditor.mindmapRender(previewElement, 'https://unpkg.com/vditor@3.11.2', 'classic');
+    Vditor.abcRender(previewElement, 'https://unpkg.com/vditor@3.11.2');
+    Vditor.mediaRender(previewElement);
+    Vditor.speechRender(previewElement);
+</script>
+<script src="https://unpkg.com/vditor@3.11.2/dist/js/icons/ant.js"></script></body></html>
