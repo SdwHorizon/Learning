@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PPO & GRPO 算法详解 — SkillRL</title>
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
+            svg: { fontCache: 'global' }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" async></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --accent: #38bdf8;
+            --accent2: #a78bfa;
+            --accent3: #34d399;
+            --text: #e2e8f0;
+            --text-muted: #94a3b8;
+            --code-bg: #0d1117;
+            --highlight: #fbbf24;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.8;
+            padding: 0;
+        }
+
+        /* ── Navigation ── */
+        .sidebar {
+            position: fixed; left: 0; top: 0; bottom: 0; width: 280px;
+            background: var(--card); border-right: 1px solid var(--border);
+            overflow-y: auto; padding: 24px 16px; z-index: 100;
+        }
+        .sidebar h2 { color: var(--accent); font-size: 15px; margin-bottom: 16px; letter-spacing: 1px; }
+        .sidebar ul { list-style: none; }
+        .sidebar li { margin-bottom: 4px; }
+        .sidebar a {
+            display: block; padding: 6px 12px; border-radius: 6px;
+            color: var(--text-muted); text-decoration: none; font-size: 13px;
+            transition: all .2s;
+        }
+        .sidebar a:hover, .sidebar a.active { background: rgba(56,189,248,.12); color: var(--accent); }
+        .sidebar .sec { margin-top: 14px; font-weight: 700; color: var(--text); font-size: 13px; padding-left: 12px; }
+
+        /* ── Main ── */
+        .main { margin-left: 280px; max-width: 960px; padding: 48px 48px 120px; }
+
+        h1 {
+            font-size: 36px; font-weight: 800;
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+        }
+        .subtitle { color: var(--text-muted); font-size: 15px; margin-bottom: 48px; }
+
+        h2 {
+            font-size: 26px; font-weight: 700; color: var(--accent);
+            margin-top: 56px; margin-bottom: 20px;
+            padding-bottom: 8px; border-bottom: 2px solid var(--border);
+        }
+        h3 { font-size: 20px; font-weight: 600; color: var(--accent2); margin-top: 36px; margin-bottom: 14px; }
+        h4 { font-size: 16px; font-weight: 600; color: var(--accent3); margin-top: 24px; margin-bottom: 10px; }
+
+        p { margin-bottom: 14px; }
+
+        /* ── Cards / Boxes ── */
+        .card {
+            background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+            padding: 24px 28px; margin: 20px 0;
+        }
+        .card.formula {
+            border-left: 4px solid var(--accent);
+            background: linear-gradient(135deg, rgba(56,189,248,.06), rgba(167,139,250,.06));
+        }
+        .card.important {
+            border-left: 4px solid var(--highlight);
+            background: rgba(251,191,36,.06);
+        }
+        .card.green {
+            border-left: 4px solid var(--accent3);
+            background: rgba(52,211,153,.06);
+        }
+
+        .formula-title {
+            font-weight: 700; font-size: 14px; color: var(--accent);
+            text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;
+        }
+
+        /* ── Flow Chart ── */
+        .flow { display: flex; flex-direction: column; align-items: center; gap: 0; margin: 28px 0; }
+        .flow-step {
+            background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+            padding: 14px 28px; text-align: center; min-width: 340px;
+            font-size: 14px; position: relative;
+        }
+        .flow-step.highlight { border-color: var(--accent); background: rgba(56,189,248,.08); }
+        .flow-step.highlight2 { border-color: var(--accent2); background: rgba(167,139,250,.08); }
+        .flow-step.highlight3 { border-color: var(--accent3); background: rgba(52,211,153,.08); }
+        .flow-arrow {
+            width: 2px; height: 28px; background: var(--border); position: relative;
+        }
+        .flow-arrow::after {
+            content: '▼'; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+            color: var(--text-muted); font-size: 10px;
+        }
+
+        /* ── Table ── */
+        table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }
+        th {
+            background: rgba(56,189,248,.1); color: var(--accent);
+            padding: 10px 14px; text-align: left; border-bottom: 2px solid var(--border);
+        }
+        td { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+        tr:hover td { background: rgba(255,255,255,.02); }
+
+        /* ── Code ── */
+        code {
+            background: var(--code-bg); padding: 2px 7px; border-radius: 4px;
+            font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 13px;
+            color: var(--accent3);
+        }
+        pre {
+            background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
+            padding: 18px 22px; overflow-x: auto; margin: 14px 0; font-size: 13px;
+            line-height: 1.6;
+        }
+        pre code { background: none; padding: 0; color: var(--text); }
+        .comment { color: #6a9955; }
+        .keyword { color: #c586c0; }
+        .func { color: #dcdcaa; }
+        .string { color: #ce9178; }
+        .number { color: #b5cea8; }
+
+        /* ── Badge ── */
+        .badge {
+            display: inline-block; padding: 3px 10px; border-radius: 20px;
+            font-size: 11px; font-weight: 700; letter-spacing: .5px;
+        }
+        .badge.ppo { background: rgba(56,189,248,.15); color: var(--accent); }
+        .badge.grpo { background: rgba(167,139,250,.15); color: var(--accent2); }
+        .badge.shared { background: rgba(52,211,153,.15); color: var(--accent3); }
+
+        /* ── Comparison ── */
+        .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 20px 0; }
+        .compare-grid .card { margin: 0; }
+
+        /* ── Misc ── */
+        .tag { color: var(--highlight); font-weight: 600; }
+        ul, ol { padding-left: 24px; margin-bottom: 14px; }
+        li { margin-bottom: 6px; }
+
+        /* ── MathJax overrides ── */
+        mjx-container { color: var(--text) !important; }
+
+        /* ── Responsive ── */
+        @media (max-width: 900px) {
+            .sidebar { display: none; }
+            .main { margin-left: 0; padding: 24px 18px 80px; }
+            .compare-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ════════════════════ Sidebar ════════════════════ -->
+<nav class="sidebar">
+    <h2>目录导航</h2>
+    <ul>
+        <li><a href="#overview">概述与对比</a></li>
+        <li class="sec">PPO 算法</li>
+        <li><a href="#ppo-overview">PPO 总览</a></li>
+        <li><a href="#ppo-flow">PPO 完整流程</a></li>
+        <li><a href="#ppo-rollout">1. 数据采集 (Rollout)</a></li>
+        <li><a href="#ppo-reward">2. 奖励计算</a></li>
+        <li><a href="#ppo-value">3. 价值估计 (Critic)</a></li>
+        <li><a href="#ppo-gae">4. GAE 优势估计</a></li>
+        <li><a href="#ppo-policy-loss">5. 策略损失 (Clipped)</a></li>
+        <li><a href="#ppo-value-loss">6. 价值函数损失</a></li>
+        <li><a href="#ppo-kl">7. KL 散度惩罚</a></li>
+        <li><a href="#ppo-entropy">8. 熵正则化</a></li>
+        <li><a href="#ppo-total-loss">9. 总损失与更新</a></li>
+        <li class="sec">GRPO 算法</li>
+        <li><a href="#grpo-overview">GRPO 总览</a></li>
+        <li><a href="#grpo-flow">GRPO 完整流程</a></li>
+        <li><a href="#grpo-sampling">1. 分组采样</a></li>
+        <li><a href="#grpo-reward">2. 奖励计算</a></li>
+        <li><a href="#grpo-advantage">3. 组内优势估计</a></li>
+        <li><a href="#grpo-policy-loss">4. 策略损失</a></li>
+        <li><a href="#grpo-kl">5. KL 约束</a></li>
+        <li><a href="#grpo-total-loss">6. 总损失与更新</a></li>
+        <li class="sec">扩展变体</li>
+        <li><a href="#variants">其他优势估计方法</a></li>
+        <li><a href="#drgrpo">Dr. GRPO</a></li>
+        <li><a href="#dual-clip">Dual-Clip PPO</a></li>
+        <li><a href="#comparison">PPO vs GRPO 总结对比</a></li>
+        <li><a href="#code-mapping">代码映射</a></li>
+    </ul>
+</nav>
+
+<!-- ════════════════════ Main Content ════════════════════ -->
+<div class="main">
+
+<h1>PPO & GRPO 算法详解</h1>
+<p class="subtitle">基于 SkillRL 代码库的完整流程与计算公式 · Proximal Policy Optimization & Group Relative Policy Optimization</p>
+
+<!-- ─────────── 概述 ─────────── -->
+<section id="overview">
+<h2>概述与对比</h2>
+
+<p>
+    在大型语言模型 (LLM) 的强化学习微调中，<span class="badge ppo">PPO</span> 和 <span class="badge grpo">GRPO</span> 是两种核心算法。
+    PPO 是经典的 Actor-Critic 方法，依赖一个 <strong>Critic（价值网络）</strong> 来估计优势函数；
+    GRPO 则是 DeepSeek 提出的 <strong>无 Critic</strong> 方法，通过 <strong>组内相对比较</strong> 来估计优势。
+</p>
+
+<div class="compare-grid">
+    <div class="card" style="border-top: 3px solid var(--accent);">
+        <h4 style="color:var(--accent); margin-top:0;">PPO (Proximal Policy Optimization)</h4>
+        <ul>
+            <li>需要 <strong>Critic 网络</strong>（价值模型）</li>
+            <li>使用 <strong>GAE</strong>（Generalized Advantage Estimation）</li>
+            <li>token 级别的优势估计</li>
+            <li>GPU 显存开销较大（需训练额外 Critic）</li>
+            <li>论文: <a href="https://arxiv.org/abs/1707.06347" style="color:var(--accent)">Schulman et al., 2017</a></li>
+        </ul>
+    </div>
+    <div class="card" style="border-top: 3px solid var(--accent2);">
+        <h4 style="color:var(--accent2); margin-top:0;">GRPO (Group Relative Policy Optimization)</h4>
+        <ul>
+            <li><strong>无需 Critic 网络</strong></li>
+            <li>使用 <strong>组内相对奖励</strong> 计算优势</li>
+            <li>episode 级别的优势估计（outcome-level）</li>
+            <li>显存高效，适合大模型训练</li>
+            <li>论文: <a href="https://arxiv.org/abs/2402.03300" style="color:var(--accent2)">Shao et al., 2024 (DeepSeek-Math)</a></li>
+        </ul>
+    </div>
+</div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!--                          PPO                                -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<section id="ppo-overview">
+<h2><span class="badge ppo">PPO</span> Proximal Policy Optimization</h2>
+
+<h3>核心思想</h3>
+<p>
+    PPO 的目标是在每次策略更新时，限制新旧策略之间的差异（通过 ratio clipping），从而实现稳定的策略优化。
+    整个框架包含四个模型角色：
+</p>
+
+<table>
+    <tr><th>角色</th><th>作用</th><th>是否更新</th></tr>
+    <tr><td><strong>Actor (策略网络)</strong></td><td>生成动作（token），输出 $\pi_\theta(a_t|s_t)$</td><td>✅ 是</td></tr>
+    <tr><td><strong>Critic (价值网络)</strong></td><td>估计状态价值 $V_\phi(s_t)$</td><td>✅ 是</td></tr>
+    <tr><td><strong>Reference Policy (参考策略)</strong></td><td>提供 $\pi_{\text{ref}}$ 用于 KL 约束</td><td>❌ 冻结</td></tr>
+    <tr><td><strong>Reward Model (奖励模型)</strong></td><td>为生成结果打分</td><td>❌ 冻结</td></tr>
+</table>
+</section>
+
+<!-- PPO 完整流程 -->
+<section id="ppo-flow">
+<h3>PPO 完整训练流程</h3>
+
+<div class="flow">
+    <div class="flow-step highlight">
+        <strong>Step 1: 数据采集 (Rollout)</strong><br>
+        Actor 生成序列 → 收集 $(s_t, a_t, \log\pi_{\theta_{\text{old}}}(a_t|s_t))$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step">
+        <strong>Step 2: 奖励计算</strong><br>
+        Reward Model 或规则对生成内容打分 → $r(x, y)$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step">
+        <strong>Step 3: KL 惩罚 (可选)</strong><br>
+        $r_t^{\text{total}} = r_t^{\text{score}} - \beta \cdot \text{KL}(\pi_\theta \| \pi_{\text{ref}})$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight2">
+        <strong>Step 4: Critic 估值</strong><br>
+        Critic 网络计算 $V_\phi(s_t)$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight">
+        <strong>Step 5: GAE 优势计算</strong><br>
+        利用 $r_t$ 和 $V_\phi(s_t)$ 计算 $\hat{A}_t$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step">
+        <strong>Step 6: 重新计算 log prob</strong><br>
+        当前策略 $\pi_\theta$ 对已采样动作计算 $\log\pi_\theta(a_t|s_t)$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight3">
+        <strong>Step 7: 策略更新 (Actor)</strong><br>
+        计算 Clipped Policy Loss → 梯度更新 $\theta$ (多 epoch/mini-batch)
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight3">
+        <strong>Step 8: 价值更新 (Critic)</strong><br>
+        计算 Clipped Value Loss → 梯度更新 $\phi$
+    </div>
+</div>
+</section>
+
+<!-- Step 1: Rollout -->
+<section id="ppo-rollout">
+<h3>Step 1: 数据采集 (Rollout)</h3>
+<p>使用当前策略 $\pi_{\theta_{\text{old}}}$ 对每个 prompt $x$ 生成回复 $y = (a_1, a_2, \ldots, a_T)$。在 SkillRL 的多轮对话场景中，生成过程是一个 <strong>Agent-Environment Loop</strong>：</p>
+
+<div class="card green">
+    <p><strong>采集的数据包括：</strong></p>
+    <ul>
+        <li><code>input_ids</code>: 完整的输入序列（prompt + response）</li>
+        <li><code>responses</code>: 模型生成的 response token</li>
+        <li><code>attention_mask</code>: 注意力掩码</li>
+        <li><code>old_log_probs</code>: 旧策略下每个 token 的对数概率 $\log\pi_{\theta_{\text{old}}}(a_t | s_t)$</li>
+        <li><code>ref_log_prob</code>: 参考策略的对数概率 $\log\pi_{\text{ref}}(a_t | s_t)$（如启用 KL）</li>
+    </ul>
+</div>
+</section>
+
+<!-- Step 2: Reward -->
+<section id="ppo-reward">
+<h3>Step 2: 奖励计算</h3>
+<p>奖励可以来自多个来源：</p>
+<ul>
+    <li><strong>规则奖励 (Rule-based RM)</strong>: 直接根据规则计算分数</li>
+    <li><strong>模型奖励 (Model-based RM)</strong>: 使用训练好的奖励模型</li>
+    <li><strong>代码执行奖励</strong>: 通过沙箱执行代码验证</li>
+</ul>
+
+<div class="card formula">
+    <div class="formula-title">Token 级别奖励</div>
+    <p>在 outcome supervision 中，奖励仅在序列最后一个 token 给出：</p>
+    $$r_t = \begin{cases} R(x, y) & \text{if } t = T \text{ (最后一个 token)} \\ 0 & \text{otherwise} \end{cases}$$
+    <p>其中 <code>token_level_scores</code> 存储了每个 token 位置的分数。</p>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">无效动作惩罚 (Invalid Action Penalty)</div>
+    <p>在多轮交互中，如果 Agent 的动作无效，会额外扣罚：</p>
+    $$r_T \leftarrow r_T - \lambda_{\text{invalid}} \cdot \mathbb{1}[\text{action is invalid}]$$
+    <p>其中 $\lambda_{\text{invalid}}$ 是惩罚系数，对应 <code>invalid_action_penalty_coef</code>。</p>
+</div>
+</section>
+
+<!-- Step 3: Value Estimation -->
+<section id="ppo-value">
+<h3>Step 3: 价值估计 (Critic Network)</h3>
+
+<p>Critic 网络 $V_\phi(s_t)$ 对序列中每个 token 位置估计一个标量价值（从该位置开始能获得的期望累积回报）：</p>
+
+<div class="card formula">
+    <div class="formula-title">价值函数</div>
+    $$V_\phi(s_t) = \mathbb{E}\left[\sum_{k=0}^{T-t} \gamma^k r_{t+k} \mid s_t \right]$$
+    <p>其中 $\gamma$ 是折扣因子（默认 $\gamma = 1.0$）。</p>
+</div>
+</section>
+
+<!-- Step 4: GAE -->
+<section id="ppo-gae">
+<h3>Step 4: GAE 优势估计</h3>
+
+<p><strong>Generalized Advantage Estimation (GAE)</strong> 是 PPO 的核心创新之一，它在偏差 (bias) 与方差 (variance) 之间做了平滑权衡。</p>
+
+<div class="card formula">
+    <div class="formula-title">TD 残差 (Temporal Difference Error)</div>
+    $$\delta_t = r_t + \gamma \cdot V_\phi(s_{t+1}) - V_\phi(s_t)$$
+    <p>当 $t = T$（最后一步）时，$V_\phi(s_{T+1}) = 0$。</p>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">GAE 优势函数</div>
+    $$\hat{A}_t^{\text{GAE}(\gamma, \lambda)} = \sum_{k=0}^{T-t} (\gamma \lambda)^k \delta_{t+k}$$
+    
+    <p>递推形式（代码中的实际实现，从后向前）：</p>
+    $$\hat{A}_T = \delta_T$$
+    $$\hat{A}_t = \delta_t + \gamma \lambda \cdot \hat{A}_{t+1} \quad \text{for } t = T-1, T-2, \ldots, 0$$
+
+    <p><strong>参数含义：</strong></p>
+    <ul>
+        <li>$\gamma$ (gamma): 折扣因子，控制未来奖励的衰减程度</li>
+        <li>$\lambda$ (lam): GAE 参数。$\lambda=0$ 退化为 TD(0)（低方差高偏差），$\lambda=1$ 退化为 Monte Carlo（高方差低偏差）</li>
+    </ul>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">Returns (回报)</div>
+    $$G_t = \hat{A}_t + V_\phi(s_t)$$
+    <p>Returns 用于更新 Critic。</p>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">优势白化 (Advantage Whitening)</div>
+    <p>为了训练稳定性，优势值会经过白化处理（仅在有效 token 上计算）：</p>
+    $$\hat{A}_t \leftarrow \frac{\hat{A}_t - \text{mean}(\hat{A})}{\text{std}(\hat{A}) + \epsilon}$$
+    <p>其中 mean 和 std 仅在 <code>response_mask</code> 为 1 的位置上计算。</p>
+</div>
+
+<pre><code><span class="comment"># core_algos.py — compute_gae_advantage_return</span>
+<span class="keyword">for</span> t <span class="keyword">in</span> reversed(range(gen_len)):
+    nextvalues = values[:, t + <span class="number">1</span>] <span class="keyword">if</span> t < gen_len - <span class="number">1</span> <span class="keyword">else</span> <span class="number">0.0</span>
+    delta = token_level_rewards[:, t] + gamma * nextvalues - values[:, t]
+    lastgaelam = delta + gamma * lam * lastgaelam
+    advantages_reversed.append(lastgaelam)
+advantages = torch.stack(advantages_reversed[::<span class="number">-1</span>], dim=<span class="number">1</span>)
+returns = advantages + values
+advantages = masked_whiten(advantages, response_mask)</code></pre>
+</section>
+
+<!-- Step 5: Policy Loss -->
+<section id="ppo-policy-loss">
+<h3>Step 5: 策略损失 (Clipped Policy Loss)</h3>
+
+<p>PPO 的核心是通过 <strong>ratio clipping</strong> 限制策略更新幅度，防止灾难性的大步更新。</p>
+
+<div class="card formula">
+    <div class="formula-title">重要性采样比率 (Importance Sampling Ratio)</div>
+    $$\rho_t(\theta) = \frac{\pi_\theta(a_t | s_t)}{\pi_{\theta_{\text{old}}}(a_t | s_t)} = \exp\left(\log\pi_\theta(a_t|s_t) - \log\pi_{\theta_{\text{old}}}(a_t|s_t)\right)$$
+</div>
+
+<div class="card formula">
+    <div class="formula-title">PPO-Clip 目标函数</div>
+    $$L^{\text{CLIP}}(\theta) = -\mathbb{E}_t\left[\min\left(\rho_t(\theta) \hat{A}_t, \;\text{clip}\left(\rho_t(\theta),\; 1-\epsilon,\; 1+\epsilon\right) \hat{A}_t\right)\right]$$
+    <p>其中 $\epsilon$ 是裁剪范围（对应 <code>clip_ratio</code>，通常 $\epsilon = 0.2$）。</p>
+    
+    <p><strong>直觉：</strong></p>
+    <ul>
+        <li>当 $\hat{A}_t > 0$（好的动作）: 限制 $\rho_t$ 的上界为 $1+\epsilon$，防止过度增加该动作概率</li>
+        <li>当 $\hat{A}_t < 0$（差的动作）: 限制 $\rho_t$ 的下界为 $1-\epsilon$，防止过度降低该动作概率</li>
+    </ul>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">非对称裁剪（DAPO 风格）</div>
+    <p>SkillRL 支持不对称的上下裁剪范围：</p>
+    $$L^{\text{AsymClip}} = -\mathbb{E}_t\left[\min\left(\rho_t \hat{A}_t,\; \text{clip}(\rho_t,\; 1-\epsilon_{\text{low}},\; 1+\epsilon_{\text{high}}) \hat{A}_t\right)\right]$$
+    <p>对应代码中的 <code>cliprange_low</code> 和 <code>cliprange_high</code>。</p>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">Dual-Clip PPO</div>
+    <p>对于负优势（$\hat{A}_t < 0$），引入额外的下界裁剪 $c > 1$（默认 $c = 3.0$）：</p>
+    $$L^{\text{DualClip}} = \begin{cases}
+    \min\left(-\rho_t \hat{A}_t, -\text{clip}(\rho_t) \hat{A}_t \right) & \text{if } \hat{A}_t \ge 0 \\
+    \min\left(\max(-\rho_t \hat{A}_t, -\text{clip}(\rho_t) \hat{A}_t),\; -c \cdot \hat{A}_t\right) & \text{if } \hat{A}_t < 0
+    \end{cases}$$
+    <p>参考: <a href="https://arxiv.org/pdf/1912.09729" style="color:var(--accent)">Ye et al., 2019</a></p>
+</div>
+
+<pre><code><span class="comment"># core_algos.py — compute_policy_loss</span>
+negative_approx_kl = log_prob - old_log_prob
+ratio = torch.exp(negative_approx_kl)
+
+pg_losses1 = -advantages * ratio
+pg_losses2 = -advantages * torch.clamp(ratio, <span class="number">1</span> - cliprange_low, <span class="number">1</span> + cliprange_high)
+clip_pg_losses1 = torch.maximum(pg_losses1, pg_losses2)   <span class="comment"># standard clip</span>
+
+<span class="comment"># dual-clip for negative advantages</span>
+pg_losses3 = -advantages * clip_ratio_c
+clip_pg_losses2 = torch.min(pg_losses3, clip_pg_losses1)
+pg_losses = torch.where(advantages < <span class="number">0</span>, clip_pg_losses2, clip_pg_losses1)</code></pre>
+</section>
+
+<!-- Step 6: Value Loss -->
+<section id="ppo-value-loss">
+<h3>Step 6: 价值函数损失 (Clipped Value Loss)</h3>
+
+<p>Critic 网络的更新也使用了 clipping 技巧来保持稳定性：</p>
+
+<div class="card formula">
+    <div class="formula-title">Clipped Value Loss</div>
+    $$V_{\phi}^{\text{clip}}(s_t) = V_{\phi_{\text{old}}}(s_t) + \text{clip}\left(V_\phi(s_t) - V_{\phi_{\text{old}}}(s_t),\; -\epsilon_v,\; +\epsilon_v\right)$$
+    
+    $$L^{\text{VF}}(\phi) = \mathbb{E}_t\left[\max\left(\left(V_\phi(s_t) - G_t\right)^2, \;\left(V_{\phi}^{\text{clip}}(s_t) - G_t\right)^2\right)\right]$$
+    
+    <p>其中 $G_t = \hat{A}_t + V_{\phi_{\text{old}}}(s_t)$ 是目标回报，$\epsilon_v$ 是裁剪范围 (<code>cliprange_value</code>)。</p>
+</div>
+
+<pre><code><span class="comment"># core_algos.py — compute_value_loss</span>
+vpredclipped = clip_by_value(vpreds, values - cliprange_value, values + cliprange_value)
+vf_losses1 = (vpreds - returns) ** <span class="number">2</span>
+vf_losses2 = (vpredclipped - returns) ** <span class="number">2</span>
+vf_loss = max(vf_losses1, vf_losses2)  <span class="comment"># take the worse one</span></code></pre>
+</section>
+
+<!-- Step 7: KL Penalty -->
+<section id="ppo-kl">
+<h3>Step 7: KL 散度惩罚</h3>
+
+<p>KL 散度惩罚有两种使用方式：</p>
+
+<h4>方式一：奖励中的 KL 惩罚 (KL in Reward)</h4>
+
+<div class="card formula">
+    <div class="formula-title">KL-penalized reward</div>
+    $$r_t^{\text{total}} = r_t^{\text{score}} - \beta \cdot D_{\text{KL}}^{(t)}(\pi_\theta \| \pi_{\text{ref}})$$
+    
+    <p>其中 $\beta$ 由 <strong>自适应 KL 控制器</strong> 动态调节：</p>
+    $$\beta \leftarrow \beta \cdot \left(1 + K \cdot \text{clip}\left(\frac{\bar{D}_{\text{KL}}}{D_{\text{target}}} - 1, \;-0.2, \;0.2\right)\right)$$
+    <p>$K = \frac{n_{\text{steps}}}{\text{horizon}}$ 是比例因子，$D_{\text{target}}$ 是目标 KL 值。</p>
+</div>
+
+<h4>方式二：损失中的 KL 惩罚 (KL Loss)</h4>
+
+<div class="card formula">
+    <div class="formula-title">KL Loss 直接加入总损失</div>
+    $$L^{\text{total}} = L^{\text{policy}} + \alpha_{\text{KL}} \cdot D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})$$
+</div>
+
+<h4>KL 散度计算方式</h4>
+
+<table>
+    <tr><th>名称</th><th>公式</th><th>代码 key</th></tr>
+    <tr><td>Standard KL (k1)</td><td>$D_{\text{KL}}^{(t)} = \log\pi_\theta(a_t|s_t) - \log\pi_{\text{ref}}(a_t|s_t)$</td><td><code>"kl"</code></td></tr>
+    <tr><td>Absolute (abs)</td><td>$|\log\pi_\theta - \log\pi_{\text{ref}}|$</td><td><code>"abs"</code></td></tr>
+    <tr><td>MSE (k2)</td><td>$\frac{1}{2}(\log\pi_\theta - \log\pi_{\text{ref}})^2$</td><td><code>"mse"</code></td></tr>
+    <tr><td>Low-var KL (k3)</td><td>$\text{clip}(e^{(\log\pi_{\text{ref}} - \log\pi_\theta)} - (\log\pi_{\text{ref}} - \log\pi_\theta) - 1)$</td><td><code>"low_var_kl"</code></td></tr>
+</table>
+</section>
+
+<!-- Step 8: Entropy -->
+<section id="ppo-entropy">
+<h3>Step 8: 熵正则化 (Entropy Bonus)</h3>
+
+<div class="card formula">
+    <div class="formula-title">策略熵</div>
+    $$\mathcal{H}(\pi_\theta(\cdot|s_t)) = -\sum_{a} \pi_\theta(a|s_t) \log\pi_\theta(a|s_t)$$
+    <p>在策略损失中加入熵项鼓励探索：</p>
+    $$L^{\text{policy+entropy}} = L^{\text{CLIP}} - c_{\text{ent}} \cdot \mathcal{H}$$
+    <p>其中 $c_{\text{ent}}$ 为 <code>entropy_coeff</code>。注意负号表示最大化熵（鼓励探索）。</p>
+</div>
+</section>
+
+<!-- Step 9: Total Loss -->
+<section id="ppo-total-loss">
+<h3>Step 9: PPO 总损失与更新</h3>
+
+<div class="card important">
+    <div class="formula-title">PPO 总损失</div>
+    $$\boxed{L^{\text{PPO}} = L^{\text{CLIP}}(\theta) - c_{\text{ent}} \cdot \mathcal{H}(\pi_\theta) + \alpha_{\text{KL}} \cdot D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})}$$
+    <p>Critic 单独优化：</p>
+    $$L^{\text{Critic}} = L^{\text{VF}}(\phi)$$
+</div>
+
+<h4>损失聚合方式 (Loss Aggregation Mode)</h4>
+<table>
+    <tr><th>模式</th><th>公式</th><th>适用场景</th></tr>
+    <tr><td><code>token-mean</code></td><td>$\frac{\sum_{b,t} L_{b,t} \cdot m_{b,t}}{\sum_{b,t} m_{b,t}}$</td><td>标准 PPO</td></tr>
+    <tr><td><code>seq-mean-token-sum</code></td><td>$\frac{1}{B}\sum_b \sum_t L_{b,t} \cdot m_{b,t}$</td><td>序列级别均值</td></tr>
+    <tr><td><code>seq-mean-token-mean</code></td><td>$\frac{1}{B}\sum_b \frac{\sum_t L_{b,t} \cdot m_{b,t}}{\sum_t m_{b,t}}$</td><td>GSPO / Dr.GRPO</td></tr>
+    <tr><td><code>seq-mean-token-sum-norm</code></td><td>$\frac{\sum_b \sum_t L_{b,t} \cdot m_{b,t}}{T_{\max}}$</td><td>Dr.GRPO 变体</td></tr>
+</table>
+
+<h4>训练细节</h4>
+<ul>
+    <li><strong>PPO Epochs</strong> (<code>ppo_epochs</code>): 每批数据上迭代多次更新</li>
+    <li><strong>Mini-batch</strong>: 将一批数据拆分为多个 mini-batch</li>
+    <li><strong>Micro-batch</strong>: 进一步拆分支持梯度累积 (gradient accumulation)</li>
+    <li><strong>温度采样</strong> (<code>temperature</code>): 控制生成多样性</li>
+</ul>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!--                          GRPO                               -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<section id="grpo-overview">
+<h2><span class="badge grpo">GRPO</span> Group Relative Policy Optimization</h2>
+
+<h3>核心思想</h3>
+<p>
+    GRPO 的关键创新是 <strong>用组内相对比较替代 Critic 网络</strong>。对于每个 prompt，采样一组回复（group），
+    通过比较同一组内的奖励来估计优势函数。这消除了对额外 Critic 网络的需求，大幅节省了显存。
+</p>
+
+<div class="card important">
+    <p><strong>GRPO vs PPO 的本质区别：</strong></p>
+    <ul>
+        <li>PPO: $\hat{A}_t = f(\text{token-level rewards}, V_\phi)$ → <strong>需要 Critic</strong></li>
+        <li>GRPO: $\hat{A}_i = f(\text{outcome-level rewards within group})$ → <strong>不需要 Critic</strong></li>
+    </ul>
+</div>
+</section>
+
+<!-- GRPO 完整流程 -->
+<section id="grpo-flow">
+<h3>GRPO 完整训练流程</h3>
+
+<div class="flow">
+    <div class="flow-step highlight2">
+        <strong>Step 1: 分组采样</strong><br>
+        对每个 prompt $x_i$ 采样 $G$ 个回复 $\{y_i^1, y_i^2, \ldots, y_i^G\}$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step">
+        <strong>Step 2: 奖励计算</strong><br>
+        对每个回复计算 outcome reward $R(x_i, y_i^j)$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight2">
+        <strong>Step 3: 组内优势估计</strong><br>
+        $\hat{A}_i^j = \frac{R(x_i, y_i^j) - \text{mean}_k R(x_i, y_i^k)}{\text{std}_k R(x_i, y_i^k)}$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step">
+        <strong>Step 4: 重新计算 log prob</strong><br>
+        $\log\pi_\theta(y_i^j | x_i)$ 和 $\log\pi_{\theta_{\text{old}}}(y_i^j | x_i)$
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight3">
+        <strong>Step 5: Clipped Policy Loss + KL</strong><br>
+        同 PPO 的 ratio clipping，但优势来自组内比较
+    </div>
+    <div class="flow-arrow"></div>
+    <div class="flow-step highlight3">
+        <strong>Step 6: 梯度更新 Actor</strong><br>
+        <strong>无需更新 Critic！</strong>
+    </div>
+</div>
+</section>
+
+<!-- GRPO Step 1 -->
+<section id="grpo-sampling">
+<h3>Step 1: 分组采样</h3>
+
+<div class="card formula">
+    <div class="formula-title">Group Sampling</div>
+    <p>对于每个 prompt $x_i$，使用旧策略 $\pi_{\theta_{\text{old}}}$ 采样 $G$ 个独立回复：</p>
+    $$\{y_i^1, y_i^2, \ldots, y_i^G\} \sim \pi_{\theta_{\text{old}}}(\cdot | x_i)$$
+    <p>在 SkillRL 中，$G$ 对应 <code>actor_rollout_ref.rollout.n</code>（或 <code>env.rollout.n</code>）。
+    每个 prompt 的所有采样共享同一个 <code>uid</code>（group index），用于后续的组内计算。</p>
+</div>
+
+<div class="card green">
+    <p><strong>注意 (SkillRL 特有)：</strong>在 Agent-Environment 多轮交互场景下，<code>actor_rollout_ref.rollout.n</code> 保持为 1，
+    而通过 <code>env.rollout.n</code> 来实现 GRPO 的分组采样。每个 trajectory 有唯一的 <code>traj_uid</code>，
+    属于同一 prompt 的多个 trajectory 共享 <code>uid</code>。</p>
+</div>
+</section>
+
+<!-- GRPO Step 2 -->
+<section id="grpo-reward">
+<h3>Step 2: 奖励计算</h3>
+
+<div class="card formula">
+    <div class="formula-title">Outcome Reward</div>
+    <p>GRPO 使用 <strong>结果级别 (outcome-level)</strong> 奖励，即每个完整回复只有一个标量奖励：</p>
+    $$R_i^j = R(x_i, y_i^j) = \sum_{t=1}^{T} r_t(x_i, y_i^j)$$
+    <p>在 token_level_rewards 中，这等于对序列维度求和得到的标量。</p>
+</div>
+</section>
+
+<!-- GRPO Step 3 -->
+<section id="grpo-advantage">
+<h3>Step 3: 组内优势估计</h3>
+
+<p>这是 GRPO 的核心计算。优势函数通过 <strong>组内归一化</strong> 得到：</p>
+
+<div class="card formula">
+    <div class="formula-title">GRPO 优势函数（标准版）</div>
+    $$\hat{A}_i^j = \frac{R_i^j - \mu_i}{\sigma_i + \epsilon}$$
+    
+    <p>其中：</p>
+    $$\mu_i = \frac{1}{G} \sum_{k=1}^{G} R_i^k \qquad \sigma_i = \sqrt{\frac{1}{G-1}\sum_{k=1}^{G}(R_i^k - \mu_i)^2}$$
+    
+    <p>$\epsilon$ 是数值稳定常数（$10^{-6}$），$G$ 是组大小。</p>
+</div>
+
+<div class="card formula">
+    <div class="formula-title">优势广播到 Token 级别</div>
+    <p>GRPO 的优势在整个序列上是常数，广播到每个 token 位置并乘以 response mask：</p>
+    $$\hat{A}_{i,t}^j = \hat{A}_i^j \cdot m_t \quad \forall t \in \{1, \ldots, T\}$$
+    <p>其中 $m_t$ 是 response_mask（指示有效 token）。</p>
+</div>
+
+<div class="card green">
+    <p><strong>特殊处理：</strong>如果一个组只有 1 个样本（$G=1$），则 $\mu_i = 0$，$\sigma_i = 1$，即优势直接等于原始奖励。</p>
+</div>
+
+<pre><code><span class="comment"># core_algos.py — compute_grpo_outcome_advantage</span>
+scores = token_level_rewards.sum(dim=<span class="number">-1</span>)    <span class="comment"># outcome reward per response</span>
+
+<span class="comment"># group by prompt index</span>
+<span class="keyword">for</span> i <span class="keyword">in</span> range(bsz):
+    id2score[index[i]].append(scores[i])
+
+<span class="comment"># compute group mean & std</span>
+<span class="keyword">for</span> idx <span class="keyword">in</span> id2score:
+    id2mean[idx] = torch.mean(torch.tensor(id2score[idx]))
+    id2std[idx]  = torch.std(torch.tensor(id2score[idx]))
+
+<span class="comment"># normalize within group</span>
+<span class="keyword">for</span> i <span class="keyword">in</span> range(bsz):
+    scores[i] = (scores[i] - id2mean[index[i]]) / (id2std[index[i]] + eps)
+    
+scores = scores.unsqueeze(<span class="number">-1</span>) * response_mask  <span class="comment"># broadcast to token level</span></code></pre>
+</section>
+
+<!-- GRPO Step 4 -->
+<section id="grpo-policy-loss">
+<h3>Step 4: 策略损失</h3>
+
+<p>GRPO 的策略损失与 PPO 完全相同，使用 ratio clipping：</p>
+
+<div class="card formula">
+    <div class="formula-title">GRPO 策略损失（与 PPO 共享）</div>
+    $$L^{\text{GRPO}}(\theta) = -\mathbb{E}_{i,j}\left[\frac{1}{|y_i^j|}\sum_{t=1}^{|y_i^j|} \min\left(\rho_t(\theta)\hat{A}_i^j, \;\text{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\hat{A}_i^j\right)\right]$$
+    
+    <p>其中重要性采样比率同样为：</p>
+    $$\rho_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{\text{old}}}(a_t|s_t)}$$
+    
+    <p><strong>关键区别：</strong>这里的 $\hat{A}_i^j$ 来自组内归一化（不含 Critic），而非 GAE。</p>
+</div>
+</section>
+
+<!-- GRPO Step 5 -->
+<section id="grpo-kl">
+<h3>Step 5: KL 约束</h3>
+
+<div class="card formula">
+    <div class="formula-title">GRPO 的 KL 正则化</div>
+    <p>GRPO 原论文使用逐 token 的 KL 散度作为正则项：</p>
+    $$L^{\text{GRPO+KL}} = L^{\text{GRPO}} + \beta \cdot D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})$$
+    
+    <p>其中：</p>
+    $$D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}}) = \frac{1}{|y|}\sum_{t=1}^{|y|}\left(\log\pi_\theta(a_t|s_t) - \log\pi_{\text{ref}}(a_t|s_t)\right)$$
+    
+    <p>在 SkillRL 中，这通过两种方式实现（可同时启用）：</p>
+    <ul>
+        <li><code>use_kl_in_reward</code>: 在奖励中减去 KL 惩罚</li>
+        <li><code>use_kl_loss</code>: 在损失函数中加入 KL 项</li>
+    </ul>
+</div>
+</section>
+
+<!-- GRPO Step 6 -->
+<section id="grpo-total-loss">
+<h3>Step 6: GRPO 总损失与更新</h3>
+
+<div class="card important">
+    <div class="formula-title">GRPO 完整优化目标</div>
+    $$\boxed{L^{\text{GRPO}} = -\mathbb{E}_{i,j}\left[\frac{1}{|y_i^j|}\sum_{t=1}^{|y_i^j|} \min\left(\rho_t \hat{A}_i^j, \;\text{clip}(\rho_t)\hat{A}_i^j\right)\right] + \beta \cdot D_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})}$$
+    
+    <p>其中 $\hat{A}_i^j = \frac{R_i^j - \mu_i}{\sigma_i + \epsilon}$ 是基于组内相对比较的优势估计。</p>
+    <p><strong>不需要 Critic 网络！仅更新 Actor 参数 $\theta$。</strong></p>
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!--                       Variants                              -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<section id="variants">
+<h2>扩展优势估计方法</h2>
+
+<p>SkillRL 实现了多种优势估计器，全部通过 <code>adv_estimator</code> 配置切换：</p>
+
+<table>
+    <tr><th>方法</th><th>需要 Critic</th><th>优势计算方式</th><th>论文</th></tr>
+    <tr>
+        <td><strong>GAE</strong></td>
+        <td>✅ 是</td>
+        <td>$\hat{A}_t = \sum_k (\gamma\lambda)^k \delta_{t+k}$</td>
+        <td><a href="https://arxiv.org/abs/1506.02438" style="color:var(--accent)">Schulman 2016</a></td>
+    </tr>
+    <tr>
+        <td><strong>GRPO</strong></td>
+        <td>❌ 否</td>
+        <td>$\hat{A}_i^j = (R_i^j - \mu_i) / \sigma_i$</td>
+        <td><a href="https://arxiv.org/abs/2402.03300" style="color:var(--accent2)">Shao 2024</a></td>
+    </tr>
+    <tr>
+        <td><strong>REINFORCE++</strong></td>
+        <td>❌ 否</td>
+        <td>折扣回报 + 全局白化</td>
+        <td><a href="https://arxiv.org/abs/2501.03262" style="color:var(--accent3)">Hu 2025</a></td>
+    </tr>
+    <tr>
+        <td><strong>REINFORCE++ Baseline</strong></td>
+        <td>❌ 否</td>
+        <td>$(R_i^j - \mu_i)$ + 全局白化</td>
+        <td><a href="https://arxiv.org/abs/2501.03262" style="color:var(--accent3)">Hu 2025</a></td>
+    </tr>
+    <tr>
+        <td><strong>RLOO</strong></td>
+        <td>❌ 否</td>
+        <td>Leave-one-out baseline</td>
+        <td><a href="https://arxiv.org/abs/2402.14740" style="color:var(--accent)">Ahmadian 2024</a></td>
+    </tr>
+    <tr>
+        <td><strong>ReMax</strong></td>
+        <td>❌ 否</td>
+        <td>贪心 baseline 的回报差值</td>
+        <td><a href="https://arxiv.org/abs/2310.10505" style="color:var(--accent2)">Li 2023</a></td>
+    </tr>
+    <tr>
+        <td><strong>GRPO Pass@k</strong></td>
+        <td>❌ 否</td>
+        <td>仅最佳回复获得优势 $r_{\max} - r_{2nd}$</td>
+        <td><a href="https://arxiv.org/abs/2503.19595" style="color:var(--accent3)">2025</a></td>
+    </tr>
+    <tr>
+        <td><strong>GiGPO</strong></td>
+        <td>❌ 否</td>
+        <td>步骤级 + 回合级混合优势</td>
+        <td>SkillRL 自定义</td>
+    </tr>
+</table>
+
+<h4>REINFORCE++ 优势计算</h4>
+<div class="card formula">
+    $$G_t = \sum_{k=t}^{T} \gamma^{k-t} r_k \quad (\text{从后向前累积})$$
+    $$\hat{A}_t = \text{whiten}(G_t, \text{response\_mask})$$
+</div>
+
+<h4>RLOO (Leave-One-Out) 优势计算</h4>
+<div class="card formula">
+    $$\hat{A}_i^j = \frac{G}{G-1}\left(R_i^j - \frac{1}{G}\sum_{k=1}^{G} R_i^k\right) = R_i^j \cdot \frac{G}{G-1} - \bar{R}_i \cdot \frac{G}{G-1}$$
+    <p>本质上使用 leave-one-out 均值作为 baseline，减少方差。</p>
+</div>
+</section>
+
+<!-- Dr. GRPO -->
+<section id="drgrpo">
+<h3>Dr. GRPO (不除以标准差)</h3>
+<div class="card formula">
+    <div class="formula-title">Dr. GRPO 优势函数</div>
+    $$\hat{A}_i^j = R_i^j - \mu_i$$
+    <p>即 <strong>不除以标准差 $\sigma_i$</strong>，配合 <code>norm_adv_by_std_in_grpo=False</code> 和
+    <code>loss_agg_mode="seq-mean-token-sum-norm"</code>。</p>
+    <p>参考: <a href="https://arxiv.org/abs/2503.20783" style="color:var(--accent2)">Liu et al., 2025</a></p>
+</div>
+</section>
+
+<!-- Dual-Clip -->
+<section id="dual-clip">
+<h3>Dual-Clip PPO 详解</h3>
+
+<div class="card formula">
+    <p>标准 PPO clip 的问题：当 $\hat{A}_t < 0$ 且 $\rho_t$ 很大时，标准 clip 不起作用（$-\rho_t \hat{A}_t$ 和 $-\text{clip}(\rho_t)\hat{A}_t$ 的 max 可能选错方向）。</p>
+    <p>Dual-clip 引入下界 $c > 1$（默认 3.0），确保负优势的惩罚有上限：</p>
+    $$L_t = \begin{cases}
+    \max(-\rho_t \hat{A}_t, -\text{clip}(\rho_t)\hat{A}_t) & \text{if } \hat{A}_t \ge 0 \\
+    \min\big(\max(-\rho_t \hat{A}_t, -\text{clip}(\rho_t)\hat{A}_t),\; -c\hat{A}_t\big) & \text{if } \hat{A}_t < 0
+    \end{cases}$$
+</div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!--                    Comparison Table                         -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<section id="comparison">
+<h2>PPO vs GRPO 总结对比</h2>
+
+<table>
+    <tr><th>特性</th><th><span class="badge ppo">PPO</span></th><th><span class="badge grpo">GRPO</span></th></tr>
+    <tr><td>Critic 网络</td><td>✅ 需要</td><td>❌ 不需要</td></tr>
+    <tr><td>优势估计</td><td>GAE（token 级别，依赖 $V_\phi$）</td><td>组内归一化（outcome 级别）</td></tr>
+    <tr><td>优势粒度</td><td>每个 token 不同</td><td>整个序列相同</td></tr>
+    <tr><td>采样需求</td><td>每个 prompt 1 个回复</td><td>每个 prompt $G$ 个回复</td></tr>
+    <tr><td>策略损失</td><td>Ratio clipping</td><td>Ratio clipping（共享实现）</td></tr>
+    <tr><td>价值损失</td><td>Clipped MSE</td><td>无</td></tr>
+    <tr><td>KL 约束</td><td>可选（in-reward 或 in-loss）</td><td>可选（in-reward 或 in-loss）</td></tr>
+    <tr><td>显存开销</td><td>高（4个模型）</td><td>低（最少2个模型）</td></tr>
+    <tr><td>训练稳定性</td><td>较高（有价值基线）</td><td>依赖组大小 $G$</td></tr>
+    <tr><td>适用场景</td><td>精细的 token 级别控制</td><td>大模型 + outcome reward</td></tr>
+    <tr><td>SkillRL 配置</td><td><code>adv_estimator=gae</code></td><td><code>adv_estimator=grpo</code></td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!--                    Code Mapping                             -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<section id="code-mapping">
+<h2>代码文件映射</h2>
+
+<table>
+    <tr><th>功能模块</th><th>文件</th><th>关键函数/类</th></tr>
+    <tr><td>训练入口</td><td><code>verl/trainer/main_ppo.py</code></td><td><code>run_ppo()</code>, <code>TaskRunner</code></td></tr>
+    <tr><td>训练循环</td><td><code>verl/trainer/ppo/ray_trainer.py</code></td><td><code>RayPPOTrainer.fit()</code></td></tr>
+    <tr><td>优势计算</td><td><code>verl/trainer/ppo/ray_trainer.py</code></td><td><code>compute_advantage()</code></td></tr>
+    <tr><td>GAE</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>compute_gae_advantage_return()</code></td></tr>
+    <tr><td>GRPO 优势</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>compute_grpo_outcome_advantage()</code></td></tr>
+    <tr><td>策略损失</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>compute_policy_loss()</code></td></tr>
+    <tr><td>价值损失</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>compute_value_loss()</code></td></tr>
+    <tr><td>KL 散度</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>kl_penalty()</code></td></tr>
+    <tr><td>KL 控制器</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>AdaptiveKLController</code></td></tr>
+    <tr><td>KL in Reward</td><td><code>verl/trainer/ppo/ray_trainer.py</code></td><td><code>apply_kl_penalty()</code></td></tr>
+    <tr><td>Actor 更新</td><td><code>verl/workers/actor/dp_actor.py</code></td><td><code>update_policy()</code></td></tr>
+    <tr><td>损失聚合</td><td><code>verl/trainer/ppo/core_algos.py</code></td><td><code>agg_loss()</code></td></tr>
+    <tr><td>多轮 Rollout</td><td><code>agent_system/multi_turn_rollout/</code></td><td><code>TrajectoryCollector</code></td></tr>
+    <tr><td>奖励管理</td><td><code>agent_system/reward_manager/</code></td><td><code>EpisodeRewardManager</code></td></tr>
+    <tr><td>GiGPO</td><td><code>gigpo/core_gigpo.py</code></td><td><code>compute_gigpo_outcome_advantage()</code></td></tr>
+</table>
+</section>
+
+<!-- Footer -->
+<div style="margin-top:80px; padding-top:20px; border-top:1px solid var(--border); color:var(--text-muted); font-size:13px;">
+    <p>Generated from <strong>SkillRL</strong> codebase analysis · PPO: <a href="https://arxiv.org/abs/1707.06347" style="color:var(--accent)">arXiv:1707.06347</a> · GRPO: <a href="https://arxiv.org/abs/2402.03300" style="color:var(--accent2)">arXiv:2402.03300</a> · GAE: <a href="https://arxiv.org/abs/1506.02438" style="color:var(--accent3)">arXiv:1506.02438</a></p>
+</div>
+
+</div><!-- /.main -->
+</body>
+</html>
