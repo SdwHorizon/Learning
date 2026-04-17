@@ -52,3 +52,23 @@
 
 ### flowchart
 -   [SkillZero_Flowchart.html](./SkillZero_Flowchart.html)
+
+## D2Skill
+### github
+-   https://github.com/TU2021/D2Skill-AgenticRL
+
+### paper
+-   https://arxiv.org/pdf/2603.28716
+
+### flowchart
+-   [D2Skill_Flowchart.html](./D2Skill_Flowchart.html)
+
+## OpenClaw-RL
+### github
+-   https://github.com/Gen-Verse/OpenClaw-RL
+
+### paper
+-   https://arxiv.org/pdf/2603.10165
+
+### flowchart
+-   [OpenClaw-RL_Flowchart.html](./OpenClaw-RL_Flowchart.html)

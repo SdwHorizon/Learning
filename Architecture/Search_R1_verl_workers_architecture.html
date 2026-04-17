@@ -1,0 +1,1573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>verl/workers 核心架构 · 流程 · 算法公式 全解析</title>
+<style>
+  :root {
+    --bg: #0b0d13; --surface: #141823; --surface2: #1c2130; --surface3: #242a3d;
+    --border: #2a3042; --border-strong: #3a4258;
+    --text: #d7dde5; --text-dim: #8b93a3; --text-faint: #666f80;
+    --accent: #58a6ff; --accent-dim: rgba(88,166,255,.12);
+    --green: #3fb950; --green-dim: rgba(63,185,80,.12);
+    --orange: #e3b341; --orange-dim: rgba(227,179,65,.12);
+    --red: #f85149; --red-dim: rgba(248,81,73,.12);
+    --purple: #bc8cff; --purple-dim: rgba(188,140,255,.12);
+    --cyan: #39d0d8; --cyan-dim: rgba(57,208,216,.12);
+    --pink: #f778ba; --pink-dim: rgba(247,120,186,.12);
+    --yellow: #f0c674;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.75;
+    max-width: 1280px; margin: 0 auto; padding: 2.2rem 2rem 4rem; }
+  .hero { text-align: center; padding: 2.4rem 1rem 1rem; margin-bottom: 2rem; border-bottom: 1px solid var(--border); }
+  .hero h1 { font-size: 2.3rem; font-weight: 700;
+    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; margin-bottom: .6rem; }
+  .hero .subtitle { color: var(--text-dim); font-size: 1rem; margin-bottom: 1rem; }
+  .hero .meta { display: inline-flex; gap: .8rem; flex-wrap: wrap; justify-content: center; font-size: .8rem; color: var(--text-faint); margin-top: .4rem; }
+  .hero .meta span { background: var(--surface); border: 1px solid var(--border); padding: 3px 10px; border-radius: 12px; }
+  .toc { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem 1.4rem; margin-bottom: 2.5rem; }
+  .toc-title { color: var(--accent); font-weight: 700; margin-bottom: .7rem; font-size: 1rem; }
+  .toc ol { list-style: none; counter-reset: toc; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .35rem .9rem; }
+  .toc ol li { counter-increment: toc; font-size: .88rem; padding: 2px 0; }
+  .toc ol li::before { content: counter(toc, decimal) ". "; color: var(--orange); font-weight: 700; margin-right: .3rem; }
+  .toc a { color: var(--text); text-decoration: none; }
+  .toc a:hover { color: var(--accent); }
+  h2 { font-size: 1.55rem; color: #fff; margin: 3rem 0 1rem; padding-bottom: .5rem; border-bottom: 2px solid var(--border); position: relative; }
+  h2::before { content: ''; position: absolute; bottom: -2px; left: 0; width: 64px; height: 2px; background: linear-gradient(90deg, var(--accent), var(--purple)); }
+  h2 .n { color: var(--orange); font-weight: 700; margin-right: .5rem; font-size: 1.1rem; }
+  h3 { font-size: 1.18rem; color: var(--cyan); margin: 1.8rem 0 .7rem; font-weight: 600; }
+  h4 { font-size: 1rem; color: var(--yellow); margin: 1.2rem 0 .4rem; }
+  p, li { margin-bottom: .45rem; font-size: .93rem; }
+  ul, ol { padding-left: 1.6rem; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface2); color: var(--pink); padding: 1px 6px; border-radius: 4px; font-size: .85em; font-family: 'SFMono-Regular', Consolas, monospace; }
+  pre { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.2rem; overflow-x: auto; font-size: .82rem; line-height: 1.65; margin: .8rem 0; }
+  pre code { background: transparent; color: var(--text); padding: 0; }
+  .cmt { color: var(--text-faint); font-style: italic; }
+  .kw { color: var(--purple); font-weight: 600; }
+  .fn { color: var(--cyan); }
+  .str { color: var(--green); }
+  .num { color: var(--orange); }
+  .type { color: var(--yellow); }
+  .var { color: #e4e7eb; }
+  .op { color: var(--pink); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem 1.4rem; margin: 1rem 0; }
+  .tip { background: var(--orange-dim); border-left: 3px solid var(--orange); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .tip strong { color: var(--orange); }
+  .tip::before { content: "💡  "; }
+  .warn { background: var(--red-dim); border-left: 3px solid var(--red); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .warn::before { content: "⚠️  "; }
+  .info { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .info::before { content: "ℹ️  "; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .86rem; background: var(--surface); border-radius: 8px; overflow: hidden; }
+  th { background: var(--surface3); color: var(--accent); padding: .55rem .8rem; text-align: left; border: 1px solid var(--border-strong); font-weight: 600; }
+  td { padding: .5rem .8rem; border: 1px solid var(--border); vertical-align: top; }
+  tr:nth-child(even) td { background: var(--surface2); }
+  pre.nav-tree, .nav-tree { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 1.1rem 1.4rem; font-family: 'SFMono-Regular', Consolas, 'Courier New', monospace; font-size: .83rem; line-height: 1.72; overflow-x: auto; white-space: pre; margin: 1rem 0; color: var(--text-dim); }
+  .nav-tree .dir { color: var(--accent); font-weight: 700; }
+  .nav-tree .file { color: var(--text); }
+  .nav-tree .tag { color: var(--orange); font-weight: 600; }
+  .nav-tree .core { color: var(--green); font-weight: 700; }
+  .nav-tree .cmt { color: var(--text-faint); font-style: normal; }
+  .stack { margin: 1.5rem 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+  .layer { padding: .9rem 1.2rem; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 160px 1fr; gap: 1rem; align-items: center; }
+  .layer:last-child { border-bottom: none; }
+  .layer-label { font-weight: 700; text-align: center; padding: .5rem; border-radius: 6px; font-size: .82rem; line-height: 1.3; }
+  .layer-accent { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent); }
+  .layer-purple { background: var(--purple-dim); color: var(--purple); border: 1px solid var(--purple); }
+  .layer-cyan { background: var(--cyan-dim); color: var(--cyan); border: 1px solid var(--cyan); }
+  .layer-green { background: var(--green-dim); color: var(--green); border: 1px solid var(--green); }
+  .layer-orange { background: var(--orange-dim); color: var(--orange); border: 1px solid var(--orange); }
+  .layer-content .layer-name { font-weight: 700; color: #fff; margin-bottom: .15rem; }
+  .layer-content .layer-desc { color: var(--text-dim); font-size: .86rem; }
+  .layer-content .layer-files { margin-top: .25rem; font-size: .78rem; color: var(--text-faint); }
+  .layer-content .layer-files code { font-size: .78em; margin-right: .3rem; background: rgba(255,255,255,.03); color: var(--yellow); }
+  .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin: 1.2rem 0; }
+  .mod { background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: 1rem 1.2rem; position: relative; }
+  .mod::before { content: ''; position: absolute; top: 0; left: 0; width: 3px; height: 100%; border-radius: 10px 0 0 10px; }
+  .mod.actor::before { background: var(--accent); }
+  .mod.critic::before { background: var(--green); }
+  .mod.ref::before { background: var(--purple); }
+  .mod.rm::before { background: var(--orange); }
+  .mod.driver::before { background: var(--red); }
+  .mod.proto::before { background: var(--cyan); }
+  .mod .mod-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; font-weight: 700; font-size: .98rem; color: #fff; }
+  .mod .mod-icon { font-size: 1.3rem; }
+  .mod .mod-desc { color: var(--text-dim); font-size: .85rem; line-height: 1.6; margin-bottom: .5rem; }
+  .mod .mod-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .mod .mod-tag { font-size: .72rem; padding: 2px 7px; border-radius: 3px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+  .pipeline { display: flex; flex-direction: column; gap: 0; align-items: stretch; margin: 1.5rem auto; max-width: 960px; }
+  .pipe-node { background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: .8rem 1.2rem; display: grid; grid-template-columns: 56px 1fr auto; gap: 1rem; align-items: center; }
+  .pipe-node .pn-num { font-size: 1.5rem; font-weight: 700; text-align: center; color: var(--text-dim); font-family: 'Times New Roman', serif; }
+  .pipe-node .pn-body .pn-title { font-weight: 700; color: #fff; font-size: .96rem; margin-bottom: .1rem; }
+  .pipe-node .pn-body .pn-sub { color: var(--text-dim); font-size: .83rem; }
+  .pipe-node .pn-meta { text-align: right; font-size: .72rem; color: var(--text-faint); white-space: nowrap; }
+  .pipe-node .pn-meta .loc { display: inline-block; padding: 2px 7px; background: var(--surface2); border-radius: 3px; color: var(--text-dim); border: 1px solid var(--border); }
+  .pipe-node.blue { border-color: var(--accent); } .pipe-node.blue .pn-num { color: var(--accent); }
+  .pipe-node.cyan { border-color: var(--cyan); } .pipe-node.cyan .pn-num { color: var(--cyan); }
+  .pipe-node.purple { border-color: var(--purple); } .pipe-node.purple .pn-num { color: var(--purple); }
+  .pipe-node.green { border-color: var(--green); } .pipe-node.green .pn-num { color: var(--green); }
+  .pipe-node.orange { border-color: var(--orange); } .pipe-node.orange .pn-num { color: var(--orange); }
+  .pipe-node.pink { border-color: var(--pink); } .pipe-node.pink .pn-num { color: var(--pink); }
+  .pipe-node.red { border-color: var(--red); } .pipe-node.red .pn-num { color: var(--red); }
+  .pipe-arrow { width: 2px; height: 22px; background: var(--border); margin: 0 auto; position: relative; }
+  .pipe-arrow::after { content: ''; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--border-strong); }
+  .arch-diagram { background: #0a0d14; border: 1px solid var(--border); border-radius: 12px; padding: 1.6rem 1.2rem; margin: 1.5rem 0; overflow: hidden; }
+  .arch-tier { margin-bottom: 1rem; padding: 1rem; border: 1px dashed var(--border-strong); border-radius: 10px; background: linear-gradient(180deg, rgba(255,255,255,.02), transparent); }
+  .arch-tier:last-child { margin-bottom: 0; }
+  .arch-tier-title { color: var(--yellow); font-weight: 700; font-size: .85rem; margin-bottom: .6rem; letter-spacing: .4px; text-transform: uppercase; }
+  .arch-row { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+  .arch-node { background: var(--surface2); border: 1.5px solid var(--border-strong); border-radius: 8px; padding: .6rem .9rem; text-align: center; min-width: 170px; font-size: .82rem; }
+  .arch-node .an-icon { font-size: 1.2rem; }
+  .arch-node .an-title { font-weight: 700; color: #fff; margin-top: .15rem; }
+  .arch-node .an-sub { font-size: .72rem; color: var(--text-dim); margin-top: .2rem; }
+  .arch-node.blue { border-color: var(--accent); }
+  .arch-node.green { border-color: var(--green); }
+  .arch-node.purple { border-color: var(--purple); }
+  .arch-node.orange { border-color: var(--orange); }
+  .arch-node.cyan { border-color: var(--cyan); }
+  .arch-node.pink { border-color: var(--pink); }
+  .arch-connector { text-align: center; font-size: 1.3rem; color: var(--text-faint); margin: .3rem 0; line-height: 1; }
+  .dispatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin: 1.2rem 0; }
+  .dispatch-card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 8px; padding: .9rem 1.1rem; }
+  .dispatch-card .dc-name { font-family: Consolas, monospace; font-size: .88rem; color: var(--cyan); font-weight: 700; margin-bottom: .4rem; }
+  .dispatch-card .dc-sig { font-size: .77rem; color: var(--text-dim); font-family: Consolas, monospace; margin-bottom: .5rem; padding: .3rem .5rem; background: var(--surface2); border-radius: 4px; }
+  .dispatch-card .dc-use { font-size: .82rem; color: var(--text); line-height: 1.5; }
+  .seq { margin: 1.5rem 0; background: #0a0d14; border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem 1.2rem; overflow-x: auto; }
+  .seq-header { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; margin-bottom: 1rem; min-width: 780px; }
+  .seq-actor { text-align: center; padding: .5rem .6rem; border-radius: 8px; font-weight: 700; font-size: .82rem; border: 2px solid; }
+  .seq-actor.driver { background: var(--red-dim); color: var(--red); border-color: var(--red); }
+  .seq-actor.actor { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  .seq-actor.critic { background: var(--green-dim); color: var(--green); border-color: var(--green); }
+  .seq-actor.ref { background: var(--purple-dim); color: var(--purple); border-color: var(--purple); }
+  .seq-actor.rm { background: var(--orange-dim); color: var(--orange); border-color: var(--orange); }
+  .seq-step { display: grid; grid-template-columns: 40px 1fr; gap: .8rem; align-items: start; padding: .5rem .2rem; border-bottom: 1px dashed var(--border); min-width: 780px; }
+  .seq-step:last-child { border-bottom: none; }
+  .seq-step .seq-num { text-align: center; font-weight: 700; font-family: 'Courier New', monospace; color: var(--orange); padding: 2px 6px; background: var(--surface2); border-radius: 4px; font-size: .8rem; }
+  .seq-step .seq-body { font-size: .85rem; }
+  .seq-step .seq-call { color: var(--cyan); font-family: Consolas, monospace; font-size: .83rem; }
+  .seq-step .seq-desc { color: var(--text-dim); margin-top: .15rem; font-size: .8rem; }
+  .seq-step .seq-dir { font-size: .75rem; color: var(--yellow); margin-top: .15rem; }
+  .seq-step .seq-dir .arr { color: var(--accent); margin: 0 .3rem; }
+  .hybrid { margin: 1.5rem 0; background: #0a0d14; border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem; }
+  .hybrid-title { text-align: center; font-weight: 700; color: var(--yellow); margin-bottom: 1rem; letter-spacing: .5px; }
+  .hybrid-gpu { background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+  .hybrid-gpu-label { font-weight: 700; color: var(--accent); font-size: .85rem; margin-bottom: .7rem; }
+  .hybrid-engines { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: center; }
+  .hybrid-engine { background: var(--surface2); border: 1.5px solid var(--border); border-radius: 8px; padding: .8rem; text-align: center; }
+  .hybrid-engine.train { border-color: var(--green); }
+  .hybrid-engine.infer { border-color: var(--orange); }
+  .hybrid-engine .he-label { font-weight: 700; font-size: .85rem; margin-bottom: .3rem; }
+  .hybrid-engine.train .he-label { color: var(--green); }
+  .hybrid-engine.infer .he-label { color: var(--orange); }
+  .hybrid-engine .he-name { color: #fff; font-size: .95rem; }
+  .hybrid-engine .he-sub { color: var(--text-dim); font-size: .75rem; margin-top: .15rem; }
+  .hybrid-switch { text-align: center; font-size: .85rem; color: var(--yellow); margin: .5rem 0; padding: .5rem; background: var(--orange-dim); border-radius: 6px; }
+  .hybrid-switch code { font-size: .8em; color: var(--pink); }
+  .kv-list { margin: .7rem 0; }
+  .kv-list .kv { display: grid; grid-template-columns: 210px 1fr; gap: 1rem; padding: .4rem 0; border-bottom: 1px dashed var(--border); }
+  .kv-list .kv:last-child { border-bottom: none; }
+  .kv-list .kv .kv-k { color: var(--yellow); font-family: Consolas, monospace; font-size: .85rem; }
+  .kv-list .kv .kv-v { color: var(--text-dim); font-size: .87rem; }
+  .formula { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.2rem; margin: .9rem 0; font-family: 'STIX Two Math', 'Cambria Math', 'Times New Roman', serif; overflow-x: auto; }
+  .formula .f-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--accent); font-weight: 700; font-size: .9rem; margin-bottom: .5rem; }
+  .formula .eq { font-size: 1.05rem; color: #fff; line-height: 2.1; padding: .25rem 0; }
+  .formula .eq .v { color: var(--cyan); }
+  .formula .eq .op { color: var(--pink); padding: 0 .1em; }
+  .formula .eq .k { color: var(--yellow); }
+  .formula .eq .num { color: var(--orange); }
+  .formula .eq .g { color: var(--green); }
+  .formula .eq .s { color: var(--purple); }
+  .formula .f-note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--text-dim); font-size: .82rem; margin-top: .6rem; border-top: 1px dashed var(--border); padding-top: .55rem; }
+  .formula .f-note .nk { color: var(--yellow); font-family: Consolas, monospace; }
+  .footer { text-align: center; margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--border); color: var(--text-faint); font-size: .85rem; }
+  .footer a { color: var(--accent); }
+  @media (max-width: 720px) {
+    body { padding: 1rem; }
+    .hero h1 { font-size: 1.5rem; }
+    .layer { grid-template-columns: 1fr; }
+    .pipe-node { grid-template-columns: 40px 1fr; }
+    .pipe-node .pn-meta { grid-column: 2; text-align: left; margin-top: .3rem; }
+    .seq-header, .seq-step { min-width: 100%; }
+    .hybrid-engines { grid-template-columns: 1fr; }
+    .kv-list .kv { grid-template-columns: 1fr; gap: .1rem; }
+  }
+</style>
+</head>
+<body>
+
+<section class="hero">
+  <h1>verl/workers 核心架构 · 流程 · 算法公式</h1>
+  <p class="subtitle">Role-driven · HybridEngine · @register/Dispatch 的分布式 RLHF 工作进程</p>
+  <div class="meta">
+    <span>模块：verl/workers/</span>
+    <span>角色：Actor · Critic · Ref · RM · Rollout</span>
+    <span>后端：FSDP / Megatron × vLLM / HF</span>
+    <span>算法：PPO / GRPO</span>
+  </div>
+</section>
+
+<nav class="toc">
+  <div class="toc-title">目录导航</div>
+  <ol>
+    <li><a href="#sec-overview">workers 模块总览</a></li>
+    <li><a href="#sec-tree">源码目录结构与职责</a></li>
+    <li><a href="#sec-layers">三层抽象 (Base · Engine · Worker)</a></li>
+    <li><a href="#sec-roles">四大 Worker 角色</a></li>
+    <li><a href="#sec-actor">DataParallelPPOActor 深度剖析</a></li>
+    <li><a href="#sec-critic">DataParallelPPOCritic 深度剖析</a></li>
+    <li><a href="#sec-rollout">Rollout 后端（vLLM / HF / Naive）</a></li>
+    <li><a href="#sec-rm">RewardModel 工作流</a></li>
+    <li><a href="#sec-sharding">ShardingManager 体系</a></li>
+    <li><a href="#sec-dispatch">@register · Dispatch RPC 模式</a></li>
+    <li><a href="#sec-train-flow">一个 PPO step 完整流程</a></li>
+    <li><a href="#sec-seq">Driver ↔ Workers 时序交互</a></li>
+    <li><a href="#sec-formulas">核心算法公式大全</a></li>
+    <li><a href="#sec-matrix">能力矩阵与关键代码路径</a></li>
+  </ol>
+</nav>
+
+<h2 id="sec-overview"><span class="n">1</span>workers 模块总览</h2>
+<p>
+  <code>verl/workers/</code> 是整个 verl RLHF 框架的<strong>计算核心</strong>。它将 PPO/GRPO 所需的
+  <strong>4 种逻辑角色</strong>（Actor 策略、Critic 价值、Reference 参考、Reward Model 奖励）
+  以及<strong>生成后端</strong>（Rollout）封装成一组可被 Driver 远程调用的 Worker 类，
+  通过 <code>ShardingManager</code> 完成训练引擎（FSDP / Megatron）与推理引擎（vLLM）的权重热切换，
+  通过 <code>@register(dispatch_mode=…)</code> 装饰器把远程调用的<strong>数据切分 / 广播 / 聚合</strong>逻辑与算法方法解耦。
+</p>
+
+<div class="mod-grid">
+  <div class="mod driver">
+    <div class="mod-head"><span class="mod-icon">🎯</span>双后端并行</div>
+    <div class="mod-desc">同一角色有两套 Worker 实现：<code>fsdp_workers.py</code> 用 PyTorch FSDP；<code>megatron_workers.py</code> 用 Megatron 3D 并行。<strong>算法层完全一致</strong>，只需在 config 切换。</div>
+    <div class="mod-tags"><span class="mod-tag">FSDP</span><span class="mod-tag">Megatron 3D</span></div>
+  </div>
+  <div class="mod actor">
+    <div class="mod-head"><span class="mod-icon">⚡</span>Hybrid Engine</div>
+    <div class="mod-desc"><code>ActorRolloutRefWorker</code> 在同一组 GPU 上同时持有 FSDP 训练权重和 vLLM 推理权重，通过 <code>FSDPVLLMShardingManager.__enter__</code> 将 <code>state_dict()</code> 同步到 vLLM。</div>
+    <div class="mod-tags"><span class="mod-tag">co-located</span><span class="mod-tag">weight sync</span></div>
+  </div>
+  <div class="mod critic">
+    <div class="mod-head"><span class="mod-icon">🧩</span>三层抽象</div>
+    <div class="mod-desc">Base 接口 → Engine 算法（<code>DataParallelPPOActor</code>）→ Worker 封装（<code>ActorRolloutRefWorker</code>）。三层各司其职，<strong>RL 算法与分布式解耦</strong>。</div>
+    <div class="mod-tags"><span class="mod-tag">BasePPOActor</span><span class="mod-tag">@register</span></div>
+  </div>
+  <div class="mod proto">
+    <div class="mod-head"><span class="mod-icon">📦</span>DataProto 契约</div>
+    <div class="mod-desc">所有远程方法的入参 / 出参都是 <code>DataProto</code>，包含 <code>batch / non_tensor_batch / meta_info</code> 三部分，自动支持 <code>chunk / concat / union / pad</code>。</div>
+    <div class="mod-tags"><span class="mod-tag">TensorDict</span><span class="mod-tag">统一 I/O</span></div>
+  </div>
+  <div class="mod ref">
+    <div class="mod-head"><span class="mod-icon">🎛️</span>Dispatch 解耦</div>
+    <div class="mod-desc"><code>@register(Dispatch.DP_COMPUTE_PROTO)</code> 让 Worker 方法像普通类方法一样被调用，框架自动把输入按 DP chunk 分发、把输出 concat 回去。</div>
+    <div class="mod-tags"><span class="mod-tag">ONE_TO_ALL</span><span class="mod-tag">DP_COMPUTE_PROTO</span></div>
+  </div>
+  <div class="mod rm">
+    <div class="mod-head"><span class="mod-icon">🧷</span>Ulysses 序列并行</div>
+    <div class="mod-desc"><code>FSDPUlyssesShardingManager</code> 在长上下文下按 sequence 维度切分，与 FSDP 的 DP 正交，显著降低激活显存。</div>
+    <div class="mod-tags"><span class="mod-tag">Sequence Parallel</span><span class="mod-tag">long-context</span></div>
+  </div>
+</div>
+
+<div class="tip">
+  <strong>一句话总结：</strong>
+  <code>workers/</code> 就是"把一个 RLHF 角色变成一个可被 Ray 调度、能自动完成数据切分/广播/聚合的分布式函数调用对象"的胶水层。
+  下游（<code>fit()</code>）只需调用 <code>actor_rollout_wg.generate_sequences(batch)</code> 这种单机风格代码，
+  工作分发、GPU 通信、显存 offload、推理 / 训练态切换等全部在 worker 内部完成。
+</div>
+
+<!-- =========== §2 TREE =========== -->
+<h2 id="sec-tree"><span class="n">2</span>源码目录结构与职责</h2>
+
+<pre class="nav-tree"><span class="dir">verl/workers/</span>
+├── <span class="file">__init__.py</span>
+│
+├── <span class="dir">actor/</span>                              <span class="cmt"># 策略网络 (Actor / Reference 共用)</span>
+│   ├── <span class="file">base.py</span>                         <span class="cmt"># BasePPOActor (abstract: compute_log_prob / update_policy)</span>
+│   ├── <span class="file core">dp_actor.py</span>          <span class="tag">[核心]</span> <span class="cmt"># DataParallelPPOActor：FSDP 后端 PPO 算法实现</span>
+│   └── <span class="file">megatron_actor.py</span>               <span class="cmt"># MegatronPPOActor：Megatron 后端实现</span>
+│
+├── <span class="dir">critic/</span>                             <span class="cmt"># 价值网络</span>
+│   ├── <span class="file">base.py</span>                         <span class="cmt"># BasePPOCritic (abstract: compute_values / update_critic)</span>
+│   ├── <span class="file core">dp_critic.py</span>         <span class="tag">[核心]</span> <span class="cmt"># DataParallelPPOCritic：FSDP 后端价值损失优化</span>
+│   └── <span class="file">megatron_critic.py</span>              <span class="cmt"># MegatronPPOCritic</span>
+│
+├── <span class="dir">rollout/</span>                            <span class="cmt"># 生成后端 (推理引擎)</span>
+│   ├── <span class="file">base.py</span>                         <span class="cmt"># BaseRollout (abstract: generate_sequences)</span>
+│   ├── <span class="file">hf_rollout.py</span>                   <span class="cmt"># HF model.generate() 包装，用于调试 / 小模型</span>
+│   ├── <span class="file">tokenizer.py</span>                    <span class="cmt"># chat template 统一处理</span>
+│   ├── <span class="dir">naive/</span>
+│   │   └── <span class="file">naive_rollout.py</span>            <span class="cmt"># 手写 token-by-token decode (单 GPU)</span>
+│   └── <span class="dir">vllm_rollout/</span>
+│       └── <span class="file core">vllm_rollout.py</span>     <span class="tag">[核心]</span> <span class="cmt"># vLLM 高速批量采样 (生产)</span>
+│
+├── <span class="dir">reward_model/</span>                       <span class="cmt"># 奖励模型</span>
+│   ├── <span class="file">base.py</span>                         <span class="cmt"># BasePPORewardModel (abstract: compute_reward)</span>
+│   └── <span class="dir">megatron/</span>
+│       └── <span class="file">reward_model.py</span>             <span class="cmt"># Megatron 版；FSDP 版直接写在 fsdp_workers</span>
+│
+├── <span class="dir">sharding_manager/</span>                   <span class="cmt"># HybridEngine 权重管理器</span>
+│   ├── <span class="file">base.py</span>                         <span class="cmt"># BaseShardingManager (context manager 接口)</span>
+│   ├── <span class="file core">fsdp_ulysses.py</span>   <span class="tag">[序列并行]</span> <span class="cmt"># FSDP+Ulysses 下 SP 组的 allgather / chunk</span>
+│   ├── <span class="file core">fsdp_vllm.py</span>       <span class="tag">[热切换]</span> <span class="cmt"># FSDP 训练权重 → vLLM 推理权重</span>
+│   └── <span class="file">megatron_vllm.py</span>                <span class="cmt"># Megatron 训练权重 → vLLM + AllGatherPPModel</span>
+│
+├── <span class="file core">fsdp_workers.py</span>           <span class="tag">[主入口]</span> <span class="cmt"># FSDP 后端三大 Worker 实现 (1055 行)</span>
+│       <span class="cmt"># ├─ ActorRolloutRefWorker  (actor / rollout / ref / hybrid)</span>
+│       <span class="cmt"># ├─ CriticWorker</span>
+│       <span class="cmt"># └─ RewardModelWorker</span>
+│
+└── <span class="file">megatron_workers.py</span>        <span class="tag">[3D 并行]</span> <span class="cmt"># 同三大 Worker，但用 TP+PP+VPP+DP</span>
+</pre>
+
+<table>
+  <tr><th style="width: 26%;">子包 / 文件</th><th style="width: 13%;">行数</th><th>一句话描述</th></tr>
+  <tr><td><code>actor/dp_actor.py</code></td><td>~290</td><td>Actor 策略训练；<code>_forward_micro_batch / compute_log_prob / update_policy</code>，内部调用 <code>core_algos.compute_policy_loss</code>。</td></tr>
+  <tr><td><code>critic/dp_critic.py</code></td><td>~205</td><td>Critic 价值训练；<code>compute_values / update_critic</code>，调用 <code>core_algos.compute_value_loss</code>。</td></tr>
+  <tr><td><code>rollout/vllm_rollout/vllm_rollout.py</code></td><td>~227</td><td>vLLM 高速采样；构造 <code>SamplingParams</code>，返回 prompt+response 的拼接序列 + attention_mask / position_ids。</td></tr>
+  <tr><td><code>rollout/hf_rollout.py</code></td><td>~141</td><td>HuggingFace <code>model.generate()</code> 包装，依赖 <code>FSDP.summon_full_params</code> 恢复全参数。</td></tr>
+  <tr><td><code>fsdp_workers.py</code></td><td>1055</td><td>FSDP 三大 Worker；<strong>唯一入口</strong>，完成模型/优化器构建、FSDP 包装、HybridEngine 组装、Ulysses mesh、checkpoint 保存。</td></tr>
+  <tr><td><code>megatron_workers.py</code></td><td>736</td><td>与上同；用 Megatron TP+PP+VPP+DP 做后端，借助 <code>AllGatherPPModel</code> 实现 pp→tp 的权重重分布。</td></tr>
+  <tr><td><code>sharding_manager/fsdp_vllm.py</code></td><td>~134</td><td>FSDP→vLLM 权重热切换；<code>__enter__</code> 把 <code>state_dict()</code> 灌入 vLLM，<code>__exit__</code> offload vLLM 权重。</td></tr>
+  <tr><td><code>sharding_manager/fsdp_ulysses.py</code></td><td>~88</td><td>Ulysses SP 组管理；<code>preprocess_data</code> allgather、<code>postprocess_data</code> chunk。</td></tr>
+</table>
+
+<!-- =========== §3 LAYERS =========== -->
+<h2 id="sec-layers"><span class="n">3</span>三层抽象：Base · Engine · Worker</h2>
+
+<p>
+  verl/workers 的每个角色都遵循<strong>"接口—引擎—分布式封装"</strong>的三层分离，使 RL 算法逻辑与分布式执行彻底解耦：
+</p>
+
+<div class="stack">
+  <div class="layer">
+    <div class="layer-label layer-purple">Layer A<br>抽象接口</div>
+    <div class="layer-content">
+      <div class="layer-name">Base*（ABC 抽象基类）</div>
+      <div class="layer-desc">定义"一个 Actor/Critic/Rollout/RM 应该长什么样"：<code>compute_log_prob / update_policy / compute_values / generate_sequences / compute_reward</code>。输入输出统一为 <code>DataProto</code>。</div>
+      <div class="layer-files">
+        <code>actor/base.py</code>
+        <code>critic/base.py</code>
+        <code>rollout/base.py</code>
+        <code>reward_model/base.py</code>
+        <code>sharding_manager/base.py</code>
+      </div>
+    </div>
+  </div>
+  <div class="layer">
+    <div class="layer-label layer-cyan">Layer B<br>算法引擎</div>
+    <div class="layer-content">
+      <div class="layer-name">DataParallelPPO* / MegatronPPO* (算法核心实现)</div>
+      <div class="layer-desc"><strong>真正实现 RL 算法数学</strong>：怎么前向、怎么算 loss、怎么反向、怎么更新。纯 PyTorch 代码，不关心 Ray / 资源池。对外暴露 <code>compute_log_prob(data)</code> 和 <code>update_policy(data)</code>。</div>
+      <div class="layer-files">
+        <code>actor/dp_actor.py::DataParallelPPOActor</code>
+        <code>actor/megatron_actor.py::MegatronPPOActor</code>
+        <code>critic/dp_critic.py::DataParallelPPOCritic</code>
+      </div>
+    </div>
+  </div>
+  <div class="layer">
+    <div class="layer-label layer-green">Layer C<br>分布式 Worker</div>
+    <div class="layer-content">
+      <div class="layer-name">ActorRolloutRefWorker / CriticWorker / RewardModelWorker</div>
+      <div class="layer-desc">继承 <code>Worker / MegatronWorker</code>，负责：(1) 构造模型、优化器、FSDP 包装、FlopsCounter；(2) 持有 Engine 实例和 ShardingManager；(3) 把方法标 <code>@register(dispatch_mode)</code> 供 Driver 远程调用；(4) offload / reload 参数与优化器状态。</div>
+      <div class="layer-files">
+        <code>fsdp_workers.py</code>
+        <code>megatron_workers.py</code>
+      </div>
+    </div>
+  </div>
+  <div class="layer">
+    <div class="layer-label layer-orange">横切</div>
+    <div class="layer-content">
+      <div class="layer-name">Rollout 后端 &amp; ShardingManager</div>
+      <div class="layer-desc">Rollout 是"生成引擎"（vLLM/HF/Naive），不做训练；ShardingManager 是"权重搬运工"，以 <code>with</code> 语境切换训练态/推理态。两者通常被 Actor Worker 持有。</div>
+      <div class="layer-files">
+        <code>rollout/vllm_rollout/vllm_rollout.py</code>
+        <code>sharding_manager/fsdp_vllm.py</code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="info">
+  <strong>为什么这样分？</strong>
+  Layer B 的算法代码 <strong>可在单卡 pytest 跑通</strong>（只要手动构造 DataProto）。
+  Layer C 只负责把 B 端起的函数"挂到"分布式执行器上。
+  切换 FSDP ↔ Megatron 时，Layer A/B 的接口完全不变，只是实现换一个。
+</div>
+
+<!-- =========== §4 ROLES =========== -->
+<h2 id="sec-roles"><span class="n">4</span>四大 Worker 角色</h2>
+
+<p>在 <code>fsdp_workers.py</code> 中有 <strong>3 个 Worker 类</strong>，对应 Role 枚举的 7 种组合：</p>
+
+<div class="arch-diagram">
+  <div class="arch-tier">
+    <div class="arch-tier-title">Role Enum (逻辑角色) — ray_trainer.py:49</div>
+    <div class="arch-row">
+      <div class="arch-node blue"><div class="an-icon">🎭</div><div class="an-title">Actor</div><div class="an-sub">仅训练策略网络</div></div>
+      <div class="arch-node blue"><div class="an-icon">🎬</div><div class="an-title">Rollout</div><div class="an-sub">仅生成, 不训练</div></div>
+      <div class="arch-node blue"><div class="an-icon">🎯</div><div class="an-title">ActorRollout</div><div class="an-sub">hybrid engine</div></div>
+      <div class="arch-node purple"><div class="an-icon">📖</div><div class="an-title">RefPolicy</div><div class="an-sub">冻结参考模型</div></div>
+      <div class="arch-node blue"><div class="an-icon">🎯📖</div><div class="an-title">ActorRolloutRef</div><div class="an-sub">三合一</div></div>
+      <div class="arch-node green"><div class="an-icon">💰</div><div class="an-title">Critic</div><div class="an-sub">价值网络</div></div>
+      <div class="arch-node orange"><div class="an-icon">🏆</div><div class="an-title">RewardModel</div><div class="an-sub">打分器</div></div>
+    </div>
+  </div>
+  <div class="arch-connector">↓ mapping</div>
+  <div class="arch-tier">
+    <div class="arch-tier-title">Worker Class (物理进程) — fsdp_workers.py</div>
+    <div class="arch-row">
+      <div class="arch-node blue" style="min-width: 280px;">
+        <div class="an-icon">⚡</div>
+        <div class="an-title">ActorRolloutRefWorker</div>
+        <div class="an-sub">actor / rollout / ref / actor_rollout / actor_rollout_ref</div>
+      </div>
+      <div class="arch-node green"><div class="an-icon">💰</div><div class="an-title">CriticWorker</div><div class="an-sub">基于 TokenClassification 的 value head</div></div>
+      <div class="arch-node orange"><div class="an-icon">🏆</div><div class="an-title">RewardModelWorker</div><div class="an-sub">AutoModelForTokenClassification</div></div>
+    </div>
+  </div>
+</div>
+
+<h3>4.1 ActorRolloutRefWorker（最复杂）</h3>
+<p>
+  这个类的实例根据构造参数 <code>role</code> 的不同，内部激活不同的子模块。
+  <code>__init__(config, role)</code> 阶段仅根据 role 置 <code>_is_actor / _is_rollout / _is_ref</code> 三个开关，
+  真正的模型构建发生在 <code>init_model()</code>（由 Driver 远程触发）。
+</p>
+
+<div class="kv-list">
+  <div class="kv"><div class="kv-k">role == 'actor'</div><div class="kv-v">仅训练策略网络，构造 FSDP + optimizer，<code>actor = DataParallelPPOActor(…, actor_optimizer)</code>。</div></div>
+  <div class="kv"><div class="kv-k">role == 'rollout'</div><div class="kv-v">仅做采样，不训练，构造 vLLM inference engine + sharding manager。</div></div>
+  <div class="kv"><div class="kv-k">role == 'ref'</div><div class="kv-v">冻结的 reference policy，构造 FSDP 但 <code>optimizer=None</code>，<code>ref_policy = DataParallelPPOActor(…, actor_optimizer=None)</code>。</div></div>
+  <div class="kv"><div class="kv-k">role == 'actor_rollout'</div><div class="kv-v"><strong>Hybrid Engine</strong>：同一份权重同时被 FSDP 和 vLLM 引用，靠 <code>FSDPVLLMShardingManager</code> 做上下文切换。</div></div>
+  <div class="kv"><div class="kv-k">role == 'actor_rollout_ref'</div><div class="kv-v">在 hybrid 基础上再加一份 ref 模型，1 组 GPU 同时持有 2 套参数（current + reference）。</div></div>
+</div>
+
+<h4>对外暴露的远程方法</h4>
+<div class="dispatch-grid">
+  <div class="dispatch-card">
+    <div class="dc-name">init_model()</div>
+    <div class="dc-sig">@register(ONE_TO_ALL) — fsdp_workers.py:284</div>
+    <div class="dc-use">所有 rank 同步初始化：加载 HF 模型 → FSDP 包装 → 构造 optimizer / lr_scheduler → 实例化 <code>DataParallelPPOActor</code> → 构造 vLLM → offload。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">generate_sequences(prompts)</div>
+    <div class="dc-sig">@register(DP_COMPUTE_PROTO) — :431</div>
+    <div class="dc-use"><strong>with rollout_sharding_manager:</strong> FSDP 权重 → vLLM → 批量 decode → <strong>with ulysses_sharding_manager:</strong> actor 重新计算 <code>old_log_probs</code>。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">compute_log_prob(data)</div>
+    <div class="dc-sig">@register(DP_COMPUTE_PROTO) — :400</div>
+    <div class="dc-use">actor 模块对 <code>(input_ids, responses)</code> 前向一次，返回 response 部分的 log_prob。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">compute_ref_log_prob(data)</div>
+    <div class="dc-sig">@register(DP_COMPUTE_PROTO) — :479</div>
+    <div class="dc-use">与上相同逻辑，但用的是 <code>ref_policy</code>（冻结权重）。输出写入 <code>ref_log_prob</code>。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">update_actor(data)</div>
+    <div class="dc-sig">@register(DP_COMPUTE_PROTO) — :355</div>
+    <div class="dc-use">执行 PPO 策略更新：<code>actor.update_policy(data)</code>。返回 actor metrics（pg_loss / pg_clipfrac / kl_loss / entropy / grad_norm / mfu）。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">save_checkpoint(local_path, hdfs_path)</div>
+    <div class="dc-sig">@register(ONE_TO_ALL) — :508</div>
+    <div class="dc-use">rank0 汇总 FSDP state_dict 并保存到本地 + 可选 HDFS。</div>
+  </div>
+</div>
+
+<h3>4.2 CriticWorker</h3>
+<p>价值网络独立于 Actor 训练，继承 <code>Worker</code>。模型用 <code>AutoModelForTokenClassification</code>（<code>num_labels=1</code> 作为 value head）。</p>
+
+<div class="dispatch-grid">
+  <div class="dispatch-card">
+    <div class="dc-name">init_model()</div>
+    <div class="dc-sig">ONE_TO_ALL — :682</div>
+    <div class="dc-use">加载 value head HF 模型 → FSDP → AdamW → <code>critic = DataParallelPPOCritic(…)</code> → FlopsCounter。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">compute_values(data)</div>
+    <div class="dc-sig">DP_COMPUTE_PROTO — :704</div>
+    <div class="dc-use">前向一次获得每个 response token 位置的 value，再与 <code>attention_mask[:, -rl-1:-1]</code> 相乘屏蔽 pad。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">update_critic(data)</div>
+    <div class="dc-sig">DP_COMPUTE_PROTO — :729</div>
+    <div class="dc-use">按 ppo_mini_batch_size 构造 minibatch → micro_batch → 计算 <code>vf_loss</code> → backward → 梯度裁剪 → optimizer.step。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">save_checkpoint()</div>
+    <div class="dc-sig">ONE_TO_ALL — :766</div>
+    <div class="dc-use">保存 critic 权重到本地+HDFS。</div>
+  </div>
+</div>
+
+<h3>4.3 RewardModelWorker</h3>
+<p>
+  用 <code>AutoModelForTokenClassification(num_labels=1)</code>，对序列结尾 token 取 scalar 分数。
+  支持"source tokenizer ≠ RM tokenizer"场景（通过 <code>_switch_chat_template</code> 重新 tokenize）。
+</p>
+
+<div class="dispatch-grid">
+  <div class="dispatch-card">
+    <div class="dc-name">init_model()</div>
+    <div class="dc-sig">ONE_TO_ALL — :881</div>
+    <div class="dc-use">加载 RM 模型（flash_attention_2, bf16）→ FSDP（FULL_SHARD + CPU offload 可选）。</div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">compute_rm_score(data)</div>
+    <div class="dc-sig">DP_COMPUTE_PROTO — :1014</div>
+    <div class="dc-use">(1) chat template 可能切换；(2) 前向取 <code>argmax(position_ids*attention_mask)</code> 位置的 scalar；(3) 扩展为 token-level 稀疏 reward（仅 EOS 位置非零）。</div>
+  </div>
+</div>
+
+<!-- =========== §5 ACTOR DEEP DIVE =========== -->
+<h2 id="sec-actor"><span class="n">5</span>DataParallelPPOActor 深度剖析</h2>
+
+<p>
+  <code>DataParallelPPOActor</code> 是 <strong>PPO 策略训练</strong>的算法核心。它内部不关心 FSDP / Ray，
+  只关心如何把 <code>DataProto</code> 里的张量喂进 actor_module、计算 log_prob、执行 PPO 损失、反传梯度。
+</p>
+
+<h3>5.1 compute_log_prob(data) 流程</h3>
+<div class="pipeline" style="max-width: 820px;">
+  <div class="pipe-node blue">
+    <div class="pn-num">①</div>
+    <div class="pn-body">
+      <div class="pn-title">eval 模式 + 拆 micro_batch</div>
+      <div class="pn-sub"><code>actor_module.eval()</code>；按 <code>micro_batch_size</code> 或 <code>max_token_len</code>（dynamic bsz 用 <code>rearrange_micro_batches</code>）切分。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">dp_actor.py:172-186</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node cyan">
+    <div class="pn-num">②</div>
+    <div class="pn-body">
+      <div class="pn-title">_forward_micro_batch</div>
+      <div class="pn-sub">autocast=bf16 + 可选 <code>unpad_input</code>（flash-attn varlen）+ 可选 Ulysses SP 切分 → <code>actor_module(input_ids, position_ids)</code> → logits</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:58-141</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node purple">
+    <div class="pn-num">③</div>
+    <div class="pn-body">
+      <div class="pn-title">temperature 归一 + 滚动标签</div>
+      <div class="pn-sub"><code>logits.div_(temperature)</code>；<code>torch.roll(input_ids, shifts=-1)</code> 把 label 右移一位（下一个 token 作为目标）。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:81-100</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node green">
+    <div class="pn-num">④</div>
+    <div class="pn-body">
+      <div class="pn-title">logprobs_from_logits + entropy</div>
+      <div class="pn-sub"><code>log_probs = logprobs_from_logits(logits, labels)</code>（gather 式 log_softmax）；<code>entropy = -Σ p log p</code>（<code>compute_entropy_from_logits</code>, torch.compile 加速）</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:102-106</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node orange">
+    <div class="pn-num">⑤</div>
+    <div class="pn-body">
+      <div class="pn-title">pad_input 还原 + 切 response 段</div>
+      <div class="pn-sub">走 rmpad 路径则 <code>pad_input</code> 恢复 (bsz, seqlen)；再切 <code>[:, -response_length-1:-1]</code>（因为 labels 已右移 1）。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:117-128</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node pink">
+    <div class="pn-num">⑥</div>
+    <div class="pn-body">
+      <div class="pn-title">dynamic bsz 反向排列 → 合并 micro_batch</div>
+      <div class="pn-sub"><code>revert_indices = get_reverse_idx(indices)</code> 把打乱顺序还原；<code>torch.concat(log_probs_lst)</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:195-201</span></div>
+  </div>
+</div>
+
+<h3>5.2 update_policy(data) 流程（PPO 训练核心）</h3>
+<div class="pipeline" style="max-width: 820px;">
+  <div class="pipe-node blue">
+    <div class="pn-num">①</div>
+    <div class="pn-body">
+      <div class="pn-title">准备：select key + 切 mini_batch</div>
+      <div class="pn-sub">select keys = <code>{responses, input_ids, attention_mask, position_ids, old_log_probs, advantages}</code> (+ <code>ref_log_prob</code> 若 use_kl_loss, + <code>loss_mask</code> 若 state_masking) → 按 <code>ppo_mini_batch_size</code> 切分。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:211-220</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node cyan">
+    <div class="pn-num">②</div>
+    <div class="pn-body">
+      <div class="pn-title">外层 for mini_batch / 内层 for micro_batch</div>
+      <div class="pn-sub"><code>gradient_accumulation = ppo_mini_batch_size / ppo_micro_batch_size</code>；<code>actor_optimizer.zero_grad()</code>；每个 micro_batch 调 <code>_forward_micro_batch</code> 得到 <code>entropy, log_prob</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:223-250</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node purple">
+    <div class="pn-num">③</div>
+    <div class="pn-body">
+      <div class="pn-title">核心：compute_policy_loss（PPO 裁剪）</div>
+      <div class="pn-sub"><code>ratio = exp(log_prob - old_log_prob)</code>；<code>pg_loss = mean(max(-A·ratio, -A·clip(ratio, 1±ε)))</code>；返回 <code>(pg_loss, pg_clipfrac, ppo_kl)</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:252-256</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node green">
+    <div class="pn-num">④</div>
+    <div class="pn-body">
+      <div class="pn-title">组合总损失</div>
+      <div class="pn-sub"><code>entropy_loss = masked_mean(entropy, response_mask)</code>；<code>policy_loss = pg_loss − c_ent · entropy_loss (+ c_kl · kl_loss)</code>；<code>kl_loss = masked_mean(kl_penalty(log_prob, ref_log_prob), mask)</code>（如果 <code>use_kl_loss</code>）。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:258-274</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node orange">
+    <div class="pn-num">⑤</div>
+    <div class="pn-body">
+      <div class="pn-title">backward + 梯度累积</div>
+      <div class="pn-sub"><code>loss = policy_loss / gradient_accumulation</code>；<code>loss.backward()</code>（FSDP 自动 reduce-scatter 梯度）。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:275-277</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node pink">
+    <div class="pn-num">⑥</div>
+    <div class="pn-body">
+      <div class="pn-title">grad_clip + optimizer.step</div>
+      <div class="pn-sub"><code>actor_module.clip_grad_norm_(max_norm=grad_clip)</code>（FSDP 对所有 DP rank 聚合 grad_norm）；然后 <code>optimizer.step</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:143-151, :286</span></div>
+  </div>
+</div>
+
+<div class="info">
+  <strong>state_masking（Search-R1 专属）：</strong>当 <code>config.actor.state_masking=True</code> 时，
+  <code>response_mask</code> 会被 <code>loss_mask</code> 覆盖——用来屏蔽 agentic rollout 里的
+  "搜索结果" token（即 <code>&lt;information&gt;…&lt;/information&gt;</code> 注入的 token）。
+  这样做避免对非模型生成的 token 做梯度更新。
+</div>
+
+<!-- =========== §6 CRITIC DEEP DIVE =========== -->
+<h2 id="sec-critic"><span class="n">6</span>DataParallelPPOCritic 深度剖析</h2>
+
+<p>
+  价值网络比 Actor 简单很多：只需要标量 value 输出，不涉及 KL、entropy、裁剪 ratio 等概念。
+  关键是它使用 <code>AutoModelForTokenClassification</code>（<code>num_labels=1</code>）结构——
+  原 CausalLM 的 lm_head 被替换为 <code>Linear(hidden, 1)</code>，输出形状 <code>(bs, seq_len, 1)</code>。
+</p>
+
+<h3>6.1 compute_values(data) 流程</h3>
+<pre><code><span class="kw">def</span> <span class="fn">compute_values</span>(<span class="var">self</span>, data: DataProto):
+    <span class="var">self</span>.critic_module.<span class="fn">eval</span>()
+    <span class="cmt"># 切 micro_batch (普通 or dynamic)</span>
+    <span class="kw">for</span> micro_batch <span class="kw">in</span> micro_batches:
+        <span class="kw">with</span> torch.<span class="fn">no_grad</span>():
+            values = <span class="var">self</span>.<span class="fn">_forward_micro_batch</span>(micro_batch)
+            <span class="cmt"># values.shape = (bsz, response_length), 仅 response 部分</span>
+        values_lst.<span class="fn">append</span>(values)
+    values = torch.<span class="fn">concat</span>(values_lst, dim=<span class="num">0</span>)
+    <span class="cmt"># 屏蔽 padding 位置</span>
+    values = values <span class="op">*</span> attention_mask[:, <span class="op">-</span>response_length<span class="op">-</span><span class="num">1</span>:<span class="op">-</span><span class="num">1</span>]
+    <span class="kw">return</span> values</code></pre>
+
+<p>关键点：<code>values[:, -response_length-1:-1]</code>——切片技巧与 Actor 一致，因为 TokenClassification 输出在位置 <code>t</code> 代表 "如果再走到 t+1 会得到的 value"，所以 value at t ↔ response token t+1。</p>
+
+<h3>6.2 update_critic(data) 流程</h3>
+<p>与 Actor 极其相似，但损失是 <strong>裁剪的均方误差</strong>：</p>
+<pre><code>vpreds = <span class="var">self</span>.<span class="fn">_forward_micro_batch</span>(data)
+vf_loss, vf_clipfrac = core_algos.<span class="fn">compute_value_loss</span>(
+    vpreds=vpreds,
+    values=values,                  <span class="cmt"># 旧 values (采样时的)</span>
+    returns=returns,                <span class="cmt"># GAE 返回的 target</span>
+    eos_mask=eos_mask,
+    cliprange_value=<span class="var">self</span>.config.cliprange_value)
+loss = vf_loss <span class="op">/</span> <span class="var">self</span>.gradient_accumulation
+loss.<span class="fn">backward</span>()</code></pre>
+
+<p>其中 <code>compute_value_loss</code> 的数学形式见 <a href="#f-vfloss">§13 Value Loss</a>。</p>
+
+<!-- =========== §7 ROLLOUT =========== -->
+<h2 id="sec-rollout"><span class="n">7</span>Rollout 后端：vLLM / HF / Naive</h2>
+
+<p>Rollout 模块只有一个抽象方法 <code>generate_sequences(prompts: DataProto) → DataProto</code>，但实现各异：</p>
+
+<table>
+  <tr><th>实现</th><th>位置</th><th>性能</th><th>适用场景</th></tr>
+  <tr>
+    <td><code>vLLMRollout</code></td>
+    <td><code>rollout/vllm_rollout/vllm_rollout.py</code></td>
+    <td>⭐⭐⭐⭐⭐</td>
+    <td>生产训练首选。PagedAttention + continuous batching。</td>
+  </tr>
+  <tr>
+    <td><code>HFRollout</code></td>
+    <td><code>rollout/hf_rollout.py</code></td>
+    <td>⭐⭐</td>
+    <td>小模型调试或 FSDP 不兼容 vLLM 时；依赖 <code>FSDP.summon_full_params</code>。</td>
+  </tr>
+  <tr>
+    <td><code>NaiveRollout</code></td>
+    <td><code>rollout/naive/naive_rollout.py</code></td>
+    <td>⭐</td>
+    <td>纯教学用。逐 token 调 <code>module(input_ids)</code> → <code>argmax/multinomial</code>。</td>
+  </tr>
+</table>
+
+<h3>7.1 vLLMRollout.generate_sequences 关键路径</h3>
+<div class="pipeline" style="max-width: 820px;">
+  <div class="pipe-node blue">
+    <div class="pn-num">①</div>
+    <div class="pn-body">
+      <div class="pn-title">预处理：去左 padding</div>
+      <div class="pn-sub"><code>_pre_process_inputs</code>：把 <code>(bs, prompt_len)</code> 张量转为 <code>List[List[int]]</code>，剥掉 pad。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">vllm_rollout.py:49</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node green">
+    <div class="pn-num">②</div>
+    <div class="pn-body">
+      <div class="pn-title">update_sampling_params 上下文</div>
+      <div class="pn-sub">若 validation 则强制 <code>temperature=0, top_p=1, best_of=1</code>；否则用 config 的 <code>temperature / top_p / top_k / n / repetition_penalty</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:125-139</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node cyan">
+    <div class="pn-num">③</div>
+    <div class="pn-body">
+      <div class="pn-title">inference_engine.generate()</div>
+      <div class="pn-sub">走 vLLM PagedAttention，输出 <code>(response_ids, log_probs)</code>；若 <code>response.shape[1] &lt; response_length</code> 则右 padding。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:175-188</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node purple">
+    <div class="pn-num">④</div>
+    <div class="pn-body">
+      <div class="pn-title">拼接 prompts + response 构造完整输入</div>
+      <div class="pn-sub"><code>seq = cat([idx, response], dim=-1)</code>；<code>attention_mask</code> 来自 <code>get_eos_mask</code>（EOS 之后都为 0）；<code>position_ids</code> 从 prompt 末位 +1 累加。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:195-208</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node orange">
+    <div class="pn-num">⑤</div>
+    <div class="pn-body">
+      <div class="pn-title">返回 DataProto</div>
+      <div class="pn-sub">batch keys = <code>{prompts, responses, input_ids, attention_mask, position_ids}</code>；<strong>不返回 log_probs</strong>——会由 actor 重新 forward 一次得到 <code>old_log_probs</code>，保证与训练前向数值一致。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:211-226</span></div>
+  </div>
+</div>
+
+<div class="tip">
+  <strong>为什么 vLLM 的 log_probs 会丢弃？</strong>vLLM 可能启用 FP16 kernel、AWQ 量化、不同的 attention 实现，
+  与训练时 FSDP+bf16 前向存在数值差异。为了避免 PPO 的 <code>ratio = exp(log_prob − old_log_prob)</code>
+  因数值抖动变成"非 1"，必须用训练引擎重新跑一次 forward 计算 <code>old_log_prob</code>
+  （见 <code>fsdp_workers.py:456-467</code>）。
+</div>
+
+<h3>7.2 位置 / 掩码的约定</h3>
+<pre><code><span class="cmt"># 假设 prompt_length=8, response_length=8</span>
+<span class="cmt">#                   prompt (left pad)    | response (right pad)</span>
+attention_mask = [<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">1</span>,<span class="num">1</span>,<span class="num">1</span>,<span class="num">1</span>, <span class="num">1</span>,<span class="num">1</span>,<span class="num">1</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>]
+position_ids   = [<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">0</span>,<span class="num">1</span>,<span class="num">2</span>,<span class="num">3</span>, <span class="num">4</span>,<span class="num">5</span>,<span class="num">6</span>,<span class="num">7</span>,<span class="num">8</span>,<span class="num">9</span>,<span class="num">10</span>,<span class="num">11</span>]
+response_mask  = attention_mask[:, <span class="op">-</span>response_length:]
+               <span class="cmt"># = [1,1,1,0,0,0,0,0]  → 只有 EOS 之前算 loss</span></code></pre>
+
+<!-- =========== §8 REWARD MODEL =========== -->
+<h2 id="sec-rm"><span class="n">8</span>RewardModelWorker 工作流</h2>
+
+<p>
+  RM 负责"给一段 (prompt, response) 打一个 scalar 分数"。<strong>整个 response 只有一个 reward</strong>（outcome reward），
+  在后续会被展成 token-level 稀疏张量（只有 EOS 位置非零），以适配 PPO 的 token-level 优势计算。
+</p>
+
+<h3>8.1 compute_rm_score 流程</h3>
+<div class="pipeline" style="max-width: 840px;">
+  <div class="pipe-node orange">
+    <div class="pn-num">①</div>
+    <div class="pn-body">
+      <div class="pn-title">（可选）chat template 切换</div>
+      <div class="pn-sub">若 RM tokenizer ≠ 原始 tokenizer，用 <code>_switch_chat_template</code>：<strong>decode</strong> 原始 response → append assistant → <strong>target_tokenizer.apply_chat_template</strong> 重新 tokenize。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">fsdp_workers.py:957</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node cyan">
+    <div class="pn-num">②</div>
+    <div class="pn-body">
+      <div class="pn-title">_forward_micro_batch 前向</div>
+      <div class="pn-sub">走 <code>AutoModelForTokenClassification</code>，得到 <code>(bs, seq, 1)</code>。squeeze 后，按每行 <code>argmax(position_ids*attention_mask)</code> 取出 EOS 前最后一个有效 token 的 scalar 分数。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:888-940</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+  <div class="pipe-node purple">
+    <div class="pn-num">③</div>
+    <div class="pn-body">
+      <div class="pn-title">_expand_to_token_level</div>
+      <div class="pn-sub">把标量分数放进一个全零的 <code>(bs, seqlen)</code> 张量，只有每行 <code>eos_mask_idx</code> 位置非零 → 再切 <code>[:, -response_length:]</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">:942-955</span></div>
+  </div>
+</div>
+
+<h3>8.2 Search-R1 中 RM 的特殊情况</h3>
+<div class="info">
+  Search-R1 默认使用<strong>规则式奖励</strong>（Exact Match / F1）而非神经 RM，因此 <code>config.reward_model.enable=False</code>，
+  <code>self.use_rm=False</code>，<code>RewardModelWorker</code> 不会被实例化。奖励计算直接在
+  <code>main_ppo.py::RewardManager</code> 里完成，产出 <code>token_level_scores</code>。
+</div>
+
+<!-- =========== §9 SHARDING MANAGER =========== -->
+<h2 id="sec-sharding"><span class="n">9</span>ShardingManager 体系：HybridEngine 的核心</h2>
+
+<p>
+  训练时用 FSDP（zero-3），参数被切到每张卡；推理时用 vLLM，需要<strong>完整的模型权重</strong>副本。
+  如果一个角色既要训练又要采样，就必须在两种状态之间来回切换——这就是 ShardingManager 的工作。
+</p>
+
+<div class="hybrid">
+  <div class="hybrid-title">🔥 Hybrid Engine — 一张 GPU 同时承载训练态 + 推理态</div>
+  <div class="hybrid-gpu">
+    <div class="hybrid-gpu-label">GPU 0..N (ActorRolloutRefWorker 占用)</div>
+    <div class="hybrid-engines">
+      <div class="hybrid-engine train">
+        <div class="he-label">🏋️ 训练态</div>
+        <div class="he-name">FSDP(actor_module)</div>
+        <div class="he-sub">zero-3 切分参数与梯度<br>bf16 forward / fp32 reduce</div>
+      </div>
+      <div class="hybrid-engine infer">
+        <div class="he-label">🚀 推理态</div>
+        <div class="he-name">vLLM.LLM</div>
+        <div class="he-sub">TP 并行 + PagedAttention<br>需要完整权重副本</div>
+      </div>
+    </div>
+    <div class="hybrid-switch">
+      切换点 1：<code>FSDPVLLMShardingManager.__enter__</code> → <code>sync_model_weights(state_dict)</code><br>
+      切换点 2：<code>__exit__</code> → <code>inference_engine.offload_model_weights()</code>，释放 vLLM 显存
+    </div>
+  </div>
+</div>
+
+<h3>9.1 四种 ShardingManager</h3>
+<table>
+  <tr><th>Manager</th><th>__enter__ 做什么</th><th>__exit__ 做什么</th><th>用于</th></tr>
+  <tr>
+    <td><code>BaseShardingManager</code></td>
+    <td>空操作</td>
+    <td>空操作</td>
+    <td>接口基类 (Ref/Critic/RM 默认用它)</td>
+  </tr>
+  <tr>
+    <td><code>FSDPUlyssesShardingManager</code></td>
+    <td><code>set_ulysses_sequence_parallel_group(sp_group)</code></td>
+    <td>恢复上一个 SP group</td>
+    <td>所有需要 Ulysses SP 的 Worker</td>
+  </tr>
+  <tr>
+    <td><code>FSDPVLLMShardingManager</code></td>
+    <td>FSDP <code>state_dict()</code> → <code>inference_engine.sync_model_weights(params, load_format='dtensor')</code></td>
+    <td><code>inference_engine.offload_model_weights()</code> + <code>module.train()</code></td>
+    <td><strong>ActorRollout Hybrid Engine</strong></td>
+  </tr>
+  <tr>
+    <td><code>MegatronVLLMShardingManager</code></td>
+    <td><code>AllGatherPPModel.allgather_params()</code> → 灌入 vLLM</td>
+    <td>释放 vllm + 释放非当前 pp rank 的副本</td>
+    <td>Megatron 后端 Hybrid Engine</td>
+  </tr>
+</table>
+
+<h3>9.2 FSDPVLLMShardingManager 调用语境</h3>
+<pre><code><span class="cmt"># fsdp_workers.py::generate_sequences (line 431-477)</span>
+<span class="kw">with</span> <span class="var">self</span>.rollout_sharding_manager:   <span class="cmt"># → FSDP state_dict() 灌入 vLLM</span>
+    prompts = <span class="var">self</span>.rollout_sharding_manager.<span class="fn">preprocess_data</span>(prompts)
+    output  = <span class="var">self</span>.rollout.<span class="fn">generate_sequences</span>(prompts=prompts)  <span class="cmt"># 真·采样</span>
+    output  = <span class="var">self</span>.rollout_sharding_manager.<span class="fn">postprocess_data</span>(output)
+
+<span class="cmt"># 离开 with 后 vLLM 权重已被 offload，回到 FSDP 训练态</span>
+<span class="kw">with</span> <span class="var">self</span>.ulysses_sharding_manager:  <span class="cmt"># → 切到 Ulysses sp group</span>
+    output = <span class="var">self</span>.ulysses_sharding_manager.<span class="fn">preprocess_data</span>(output)
+    old_log_probs = <span class="var">self</span>.actor.<span class="fn">compute_log_prob</span>(data=output)   <span class="cmt"># 训练引擎前向</span>
+    output.batch[<span class="str">'old_log_probs'</span>] = old_log_probs</code></pre>
+
+<h3>9.3 FSDPUlyssesShardingManager 的数据重组</h3>
+<p>
+  FSDP 的 <code>Dispatch.DP_COMPUTE_PROTO</code> 已按 DP rank 切分了数据，但 Ulysses SP group 内各 rank
+  应处理<strong>同一份完整序列</strong>（因为 SP 是沿 seq_len 维切分前向计算，不是切 batch）。
+  所以进入 with 时要 <strong>allgather</strong> SP 组内的 batch → 退出时 <strong>chunk</strong> 回去。
+</p>
+<pre><code><span class="kw">def</span> <span class="fn">preprocess_data</span>(<span class="var">self</span>, data: DataProto) <span class="op">-&gt;</span> DataProto:
+    <span class="kw">if</span> <span class="var">self</span>.device_mesh <span class="kw">is not None</span>:
+        sp_size = <span class="var">self</span>.device_mesh[<span class="str">'sp'</span>].<span class="fn">size</span>()
+        group   = <span class="var">self</span>.device_mesh[<span class="str">'sp'</span>].<span class="fn">get_group</span>()
+        <span class="cmt"># allgather 到完整 batch (sp_size × micro_batch)</span>
+        data.batch = <span class="fn">allgather_dict_tensors</span>(data.batch.<span class="fn">contiguous</span>(), sp_size, group, dim=<span class="num">0</span>)
+    <span class="kw">return</span> data</code></pre>
+
+<!-- =========== §10 DISPATCH =========== -->
+<h2 id="sec-dispatch"><span class="n">10</span>@register · Dispatch RPC 模式</h2>
+
+<p>
+  verl/workers 的方法一律用 <code>@register(dispatch_mode=Dispatch.XXX)</code> 装饰。
+  这个装饰器给方法绑定一个<strong>"数据分发策略"</strong>元数据，Driver 调用时框架据此自动 chunk/broadcast/concat。
+</p>
+
+<div class="dispatch-grid">
+  <div class="dispatch-card">
+    <div class="dc-name">ONE_TO_ALL</div>
+    <div class="dc-sig">每个 rank 收到相同的完整参数</div>
+    <div class="dc-use">
+      <strong>适用：</strong>初始化（<code>init_model</code>）、保存检查点（<code>save_checkpoint</code>）。
+      调用一次 = 所有 rank 同时执行一次，常作同步屏障。
+    </div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">DP_COMPUTE_PROTO</div>
+    <div class="dc-sig">输入 DataProto.chunk(dp_size)，输出 concat</div>
+    <div class="dc-use">
+      <strong>适用：</strong><code>generate_sequences / compute_log_prob / compute_values / update_critic / update_actor / compute_rm_score</code>。
+      大部分远程方法都走这个模式。
+    </div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">MEGATRON_COMPUTE_PROTO</div>
+    <div class="dc-sig">只有 TP rank0 收参数 + 组内 broadcast</div>
+    <div class="dc-use">
+      <strong>适用：</strong>Megatron 后端，由于 TP+PP 比较复杂，只让 dp group 的代表 rank 拿输入，TP group 内再 broadcast。
+    </div>
+  </div>
+  <div class="dispatch-card">
+    <div class="dc-name">MEGATRON_PP_AS_DP_PROTO</div>
+    <div class="dc-sig">把 PP group 视为 DP 维度</div>
+    <div class="dc-use">
+      <strong>适用：</strong>Megatron 的 <code>generate_sequences</code>（PP rank 不同代表不同 batch 切片）。
+    </div>
+  </div>
+</div>
+
+<div class="tip">
+  <strong>装饰器魔法：</strong><code>@register</code> 把 <code>dispatch_mode</code> 挂在 <code>func.MAGIC_ATTR</code>（魔法属性）。
+  <code>RayWorkerGroup</code> 初始化时扫描 Worker 所有被装饰的方法，动态在 WG 对象上生成同名 <strong>client-side 方法</strong>，
+  其实现就是：<br>
+  1) 查 <code>dispatch_mode</code>，决定输入怎么切；<br>
+  2) 调 <code>ray.get(worker.func.remote(slice))</code>；<br>
+  3) 按规则合并结果。
+</div>
+
+<!-- =========== §11 TRAIN FLOW =========== -->
+<h2 id="sec-train-flow"><span class="n">11</span>一个 PPO step 完整流程</h2>
+
+<p>
+  结合 <code>ray_trainer.py::fit()</code> 与 Worker 方法，一个完整 PPO step 的链式调用如下。
+  蓝色表示 Driver 端动作，其余颜色表示不同 Worker Group：
+</p>
+
+<div class="pipeline">
+  <div class="pipe-node red">
+    <div class="pn-num">①</div>
+    <div class="pn-body">
+      <div class="pn-title">DataLoader → DataProto</div>
+      <div class="pn-sub"><code>batch = DataProto.from_single_dict(batch_dict)</code>；GRPO 时 <code>batch.repeat(n_agent, interleave=True)</code>。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">Driver</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node blue">
+    <div class="pn-num">②</div>
+    <div class="pn-body">
+      <div class="pn-title">generate_sequences（Hybrid Engine 激活）</div>
+      <div class="pn-sub">
+        <code>actor_rollout_wg.generate_sequences(gen_batch)</code>：<br>
+        • with FSDPVLLMShardingManager → vLLM 灌入权重 → 批量 decode<br>
+        • with FSDPUlyssesShardingManager → actor 重新前向算 old_log_probs
+      </div>
+    </div>
+    <div class="pn-meta"><span class="loc">ActorRollout</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node red">
+    <div class="pn-num">③</div>
+    <div class="pn-body">
+      <div class="pn-title">（Search-R1）多轮检索循环</div>
+      <div class="pn-sub">若 <code>do_search=True</code>，由 <code>LLMGenerationManager</code> 迭代：模型生成 → 检测 <code>&lt;search&gt;</code> → 调检索 → 注入 <code>&lt;information&gt;</code> → 继续生成。最终产出 <code>loss_mask</code> 屏蔽检索 token。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">Driver · LLMAgent</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node purple">
+    <div class="pn-num">④</div>
+    <div class="pn-body">
+      <div class="pn-title">compute_ref_log_prob（可选）</div>
+      <div class="pn-sub">若 <code>use_reference_policy=True</code>，<code>ref_policy_wg.compute_ref_log_prob(batch)</code> → 得到 <code>ref_log_prob</code>，用于 KL penalty。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">RefPolicy</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node green">
+    <div class="pn-num">⑤</div>
+    <div class="pn-body">
+      <div class="pn-title">compute_values</div>
+      <div class="pn-sub"><code>critic_wg.compute_values(batch)</code> → <code>values</code> (bsz, response_length)。用于 GAE 优势计算。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">Critic</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node orange">
+    <div class="pn-num">⑥</div>
+    <div class="pn-body">
+      <div class="pn-title">compute_rm_score / 规则 reward</div>
+      <div class="pn-sub">若用神经 RM：<code>rm_wg.compute_rm_score(batch)</code>；若规则式：<code>reward_fn(batch)</code>（EM/F1）。结果存 <code>token_level_scores</code>（仅 EOS 位置非零）。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">RewardModel</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node red">
+    <div class="pn-num">⑦</div>
+    <div class="pn-body">
+      <div class="pn-title">apply_kl_penalty + compute_advantage</div>
+      <div class="pn-sub">
+        Driver 端：<br>
+        • <code>token_level_rewards = token_level_scores − β·KL(log_prob ‖ ref_log_prob)</code><br>
+        • GAE：<code>δ_t = r_t + γV_{t+1} − V_t</code>，<code>A_t = δ_t + γλA_{t+1}</code>，<code>returns = A + V</code>，advantages whiten。<br>
+        • GRPO：<code>A = (scores − μ_group) / (σ_group + ε)</code>。
+      </div>
+    </div>
+    <div class="pn-meta"><span class="loc">Driver · core_algos</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node green">
+    <div class="pn-num">⑧</div>
+    <div class="pn-body">
+      <div class="pn-title">update_critic</div>
+      <div class="pn-sub"><code>critic_wg.update_critic(batch)</code>：多个 epoch × mini_batch × micro_batch，计算裁剪的 <code>vf_loss</code>，反传更新 critic。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">Critic</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node blue">
+    <div class="pn-num">⑨</div>
+    <div class="pn-body">
+      <div class="pn-title">update_actor</div>
+      <div class="pn-sub"><code>actor_rollout_wg.update_actor(batch)</code>：计算 PPO clipped policy loss + entropy bonus (+ KL loss)，backward，梯度裁剪，optimizer.step。</div>
+    </div>
+    <div class="pn-meta"><span class="loc">ActorRollout</span></div>
+  </div>
+  <div class="pipe-arrow"></div>
+
+  <div class="pipe-node red">
+    <div class="pn-num">⑩</div>
+    <div class="pn-body">
+      <div class="pn-title">metrics 聚合 + logging + ckpt</div>
+      <div class="pn-sub">
+        Driver 聚合各 wg 返回的 metrics（<code>actor/pg_loss</code>, <code>critic/vf_loss</code>, <code>critic/kl</code>, <code>response_length</code> 等），推送到 tensorboard / swanlab；定期调 <code>save_checkpoint</code>。
+      </div>
+    </div>
+    <div class="pn-meta"><span class="loc">Driver</span></div>
+  </div>
+</div>
+
+<!-- =========== §12 SEQUENCE DIAG =========== -->
+<h2 id="sec-seq"><span class="n">12</span>Driver ↔ Workers 时序交互</h2>
+
+<p>以 1 个 training step 的视角，看 Driver 分别调用 4 个 Worker Group 的哪些方法、发送什么数据、接收什么结果：</p>
+
+<div class="seq">
+  <div class="seq-header">
+    <div class="seq-actor driver">Driver<br>(RayPPOTrainer.fit)</div>
+    <div class="seq-actor actor">ActorRollout WG</div>
+    <div class="seq-actor ref">RefPolicy WG</div>
+    <div class="seq-actor critic">Critic WG</div>
+    <div class="seq-actor rm">RewardModel WG</div>
+  </div>
+
+  <div class="seq-step"><div class="seq-num">1</div><div class="seq-body">
+    <div class="seq-call">actor_rollout_wg.generate_sequences(gen_batch)</div>
+    <div class="seq-desc">发送：<code>input_ids, attention_mask, position_ids</code>(prompts)。期望：<code>prompts, responses, input_ids, attention_mask, position_ids, old_log_probs</code>。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> ActorRollout <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">2</div><div class="seq-body">
+    <div class="seq-call">ref_policy_wg.compute_ref_log_prob(batch)</div>
+    <div class="seq-desc">发送：完整 input_ids + attention_mask + responses。期望：<code>ref_log_prob</code> (bsz, resp_len)。仅当 <code>use_reference_policy</code> 时调用。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> RefPolicy <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">3</div><div class="seq-body">
+    <div class="seq-call">critic_wg.compute_values(batch)</div>
+    <div class="seq-desc">发送：完整 input_ids + mask + responses。期望：<code>values</code> (bsz, resp_len)。仅 PPO 才有（GRPO 无 critic）。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> Critic <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">4</div><div class="seq-body">
+    <div class="seq-call">rm_wg.compute_rm_score(batch)</div>
+    <div class="seq-desc">发送：完整 input_ids + responses + 可能的 raw_prompt（non_tensor）。期望：<code>rm_scores</code> (bsz, resp_len), 仅 EOS 位置非零。仅当 <code>use_rm</code> 时调用。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> RewardModel <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">5</div><div class="seq-body">
+    <div class="seq-call">Driver: apply_kl_penalty / compute_advantage</div>
+    <div class="seq-desc">Driver 端计算 <code>token_level_rewards = scores − βKL</code>、GAE 或 GRPO advantages + returns（不需要 worker）。</div>
+    <div class="seq-dir">Driver <span class="arr">↻</span> Driver (local)</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">6</div><div class="seq-body">
+    <div class="seq-call">critic_wg.update_critic(batch)</div>
+    <div class="seq-desc">发送：input_ids + mask + responses + values + returns。期望：<code>metrics</code>（critic/vf_loss, critic/vf_clipfrac, critic/grad_norm, mfu/critic, critic/lr）。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> Critic <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">7</div><div class="seq-body">
+    <div class="seq-call">actor_rollout_wg.update_actor(batch)</div>
+    <div class="seq-desc">发送：input_ids + mask + responses + old_log_probs + advantages (+ ref_log_prob 若 use_kl_loss + loss_mask 若 state_masking)。期望：<code>metrics</code>（actor/pg_loss, pg_clipfrac, ppo_kl, entropy_loss, kl_loss, grad_norm, mfu/actor, actor/lr）。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> ActorRollout <span class="arr">→</span> Driver</div>
+  </div></div>
+
+  <div class="seq-step"><div class="seq-num">8</div><div class="seq-body">
+    <div class="seq-call">(每 save_freq 步) save_checkpoint</div>
+    <div class="seq-desc">Driver 并发调 <code>actor_rollout_wg.save_checkpoint</code> 与 <code>critic_wg.save_checkpoint</code>（ONE_TO_ALL，但只有 rank0 落盘）。</div>
+    <div class="seq-dir">Driver <span class="arr">→</span> ActorRollout / Critic</div>
+  </div></div>
+</div>
+
+<!-- =========== §13 FORMULAS =========== -->
+<h2 id="sec-formulas"><span class="n">13</span>核心算法公式大全</h2>
+
+<p>
+  workers 最终要落到的数学都在 <code>verl/trainer/ppo/core_algos.py</code> 中实现。
+  下面是 PPO / GRPO 训练过程中涉及的<strong>所有关键公式</strong>，并标注每条公式在哪个 Worker / 方法里被消费。
+</p>
+
+<h3>13.1 Reward Shaping（KL 惩罚式奖励整形）</h3>
+<div class="formula" id="f-reward">
+  <div class="f-title">token-level reward 构造 — <code>apply_kl_penalty</code> (ray_trainer.py:92)</div>
+  <div class="eq">
+    <span class="k">kld</span><sub>t</sub> <span class="op">=</span>
+    <span class="g">log π<sub>θ</sub></span>(a<sub>t</sub>|s<sub>t</sub>) <span class="op">−</span>
+    <span class="s">log π<sub>ref</sub></span>(a<sub>t</sub>|s<sub>t</sub>)
+  </div>
+  <div class="eq">
+    <span class="k">r</span><sub>t</sub> <span class="op">=</span>
+    <span class="v">token_level_scores</span><sub>t</sub>
+    <span class="op">−</span> <span class="num">β</span> <span class="op">·</span> <span class="k">kld</span><sub>t</sub>
+    <span class="op">·</span> <span class="v">response_mask</span><sub>t</sub>
+  </div>
+  <div class="f-note">
+    <span class="nk">token_level_scores</span>：来自 RM 或规则 reward，仅 EOS 位置非零；
+    <span class="nk">β</span>：<code>KL 系数</code>，由 <code>FixedKLController / AdaptiveKLController</code> 管理；
+    消费：GAE / GRPO 的 <code>r_t</code>。
+  </div>
+</div>
+
+<h3>13.2 GAE 优势与 Return（PPO 专用）</h3>
+<div class="formula" id="f-gae">
+  <div class="f-title">Generalized Advantage Estimation — <code>compute_gae_advantage_return</code>:70</div>
+  <div class="eq">
+    <span class="k">δ</span><sub>t</sub> <span class="op">=</span>
+    <span class="v">r</span><sub>t</sub>
+    <span class="op">+</span> <span class="num">γ</span> <span class="op">·</span>
+    <span class="v">V</span>(s<sub>t+1</sub>)
+    <span class="op">−</span> <span class="v">V</span>(s<sub>t</sub>)
+  </div>
+  <div class="eq">
+    <span class="k">A</span><sub>t</sub> <span class="op">=</span>
+    <span class="k">δ</span><sub>t</sub>
+    <span class="op">+</span> <span class="num">γ</span> <span class="num">λ</span> <span class="op">·</span>
+    <span class="k">A</span><sub>t+1</sub>
+    <span style="color:var(--text-faint)"> (从后向前迭代，terminal 时 A<sub>T+1</sub>=0)</span>
+  </div>
+  <div class="eq">
+    <span class="k">Return</span><sub>t</sub> <span class="op">=</span>
+    <span class="k">A</span><sub>t</sub>
+    <span class="op">+</span> <span class="v">V</span>(s<sub>t</sub>)
+  </div>
+  <div class="eq">
+    <span class="k">A</span><sub>t</sub> <span class="op">←</span>
+    <span class="g">masked_whiten</span>(<span class="k">A</span>, <span class="v">response_mask</span>)
+    <span style="color:var(--text-faint)"> (mean-0, std-1 归一化)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">γ</span>：折扣因子（通常 1.0，因为 response 视为终止 episode）；
+    <span class="nk">λ</span>：GAE 参数（通常 1.0 退化为 Monte-Carlo）；
+    消费：Actor <code>update_policy</code> 的 <code>advantages</code>，Critic <code>update_critic</code> 的 <code>returns</code>。
+  </div>
+</div>
+
+<h3>13.3 GRPO 分组归一化优势</h3>
+<div class="formula" id="f-grpo">
+  <div class="f-title">Group-wise Advantage — <code>compute_grpo_outcome_advantage</code>:111</div>
+  <div class="eq">
+    <span class="k">score</span><sub>i</sub> <span class="op">=</span>
+    <span class="g">Σ</span><sub>t</sub> <span class="v">r</span><sub>i,t</sub>
+    <span style="color:var(--text-faint)"> (整条 response 的 reward 求和)</span>
+  </div>
+  <div class="eq">
+    <span class="k">μ</span><sub>g</sub> <span class="op">=</span>
+    <span class="g">mean</span>(<span class="v">scores</span><sub>g</sub>),
+    <span class="k">σ</span><sub>g</sub> <span class="op">=</span>
+    <span class="g">std</span>(<span class="v">scores</span><sub>g</sub>)
+    <span style="color:var(--text-faint)"> (g = 同 prompt 的 n 个 response 构成的组)</span>
+  </div>
+  <div class="eq">
+    <span class="k">A</span><sub>i,t</sub> <span class="op">=</span>
+    <span class="g">(</span>
+    <span class="k">score</span><sub>i</sub>
+    <span class="op">−</span> <span class="k">μ</span><sub>g(i)</sub>
+    <span class="g">)</span> <span class="op">/</span>
+    <span class="g">(</span>
+    <span class="k">σ</span><sub>g(i)</sub>
+    <span class="op">+</span> <span class="num">ε</span>
+    <span class="g">)</span>
+    <span class="op">·</span> <span class="v">response_mask</span><sub>i,t</sub>
+  </div>
+  <div class="eq">
+    <span class="k">Return</span><sub>i,t</sub> <span class="op">=</span>
+    <span class="k">A</span><sub>i,t</sub>
+    <span style="color:var(--text-faint)"> (GRPO 没有 critic, returns = advantages)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">g(i)</span>：样本 i 所属的 prompt 组，由 <code>non_tensor_batch['uid']</code> 标识；
+    <span class="nk">n</span>：每个 prompt 采样数（<code>rollout.n</code>）。
+    消费：Actor <code>update_policy</code> 的 <code>advantages</code>。<strong>GRPO 模式下不启用 CriticWorker</strong>。
+  </div>
+</div>
+
+<h3>13.4 PPO Policy Loss（核心训练目标）</h3>
+<div class="formula" id="f-pg">
+  <div class="f-title">Clipped Surrogate Objective — <code>compute_policy_loss</code>:163</div>
+  <div class="eq">
+    <span class="k">ratio</span><sub>t</sub> <span class="op">=</span>
+    <span class="g">exp</span><span class="g">(</span>
+    <span class="v">log π<sub>θ</sub></span>(a<sub>t</sub>|s<sub>t</sub>)
+    <span class="op">−</span>
+    <span class="s">log π<sub>θ_old</sub></span>(a<sub>t</sub>|s<sub>t</sub>)
+    <span class="g">)</span>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>unclip</sup><sub>t</sub> <span class="op">=</span>
+    <span class="op">−</span><span class="v">A</span><sub>t</sub>
+    <span class="op">·</span> <span class="k">ratio</span><sub>t</sub>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>clip</sup><sub>t</sub> <span class="op">=</span>
+    <span class="op">−</span><span class="v">A</span><sub>t</sub>
+    <span class="op">·</span>
+    <span class="g">clip</span><span class="g">(</span><span class="k">ratio</span><sub>t</sub>,
+    <span class="num">1</span><span class="op">−</span><span class="num">ε</span>,
+    <span class="num">1</span><span class="op">+</span><span class="num">ε</span><span class="g">)</span>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>pg</sup> <span class="op">=</span>
+    <span class="g">masked_mean</span><span class="g">(</span>
+    <span class="g">max</span><span class="g">(</span><span class="k">L</span><sup>unclip</sup>,
+    <span class="k">L</span><sup>clip</sup><span class="g">)</span>,
+    <span class="v">response_mask</span>
+    <span class="g">)</span>
+  </div>
+  <div class="eq">
+    <span class="k">pg_clipfrac</span> <span class="op">=</span>
+    <span class="g">masked_mean</span><span class="g">(</span>
+    𝟙<span class="g">[</span><span class="k">L</span><sup>clip</sup> <span class="op">&gt;</span> <span class="k">L</span><sup>unclip</sup><span class="g">]</span>,
+    <span class="v">response_mask</span>
+    <span class="g">)</span>
+  </div>
+  <div class="eq">
+    <span class="k">ppo_kl</span> <span class="op">=</span>
+    <span class="g">masked_mean</span><span class="g">(</span>
+    <span class="v">log π<sub>θ_old</sub></span>
+    <span class="op">−</span>
+    <span class="v">log π<sub>θ</sub></span>,
+    <span class="v">response_mask</span>
+    <span class="g">)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">ε</span>：<code>cliprange</code>（典型 0.2）；<span class="nk">θ_old</span>：采样时的策略（即 <code>old_log_probs</code>）；
+    <span class="nk">取 max 等价于"悲观化"</span>，防止策略向过高 ratio 方向迈进。
+    消费：Actor <code>update_policy</code>。
+  </div>
+</div>
+
+<h3>13.5 Entropy Loss（探索正则化）</h3>
+<div class="formula" id="f-entropy">
+  <div class="f-title">Categorical Entropy — <code>compute_entropy_loss</code>:197</div>
+  <div class="eq">
+    <span class="k">H</span>(π<sub>θ</sub>|s<sub>t</sub>) <span class="op">=</span>
+    <span class="op">−</span>
+    <span class="g">Σ</span><sub>a</sub>
+    π<sub>θ</sub>(a|s<sub>t</sub>)
+    <span class="op">·</span>
+    <span class="g">log</span> π<sub>θ</sub>(a|s<sub>t</sub>)
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>ent</sup> <span class="op">=</span>
+    <span class="g">masked_mean</span><span class="g">(</span>
+    <span class="k">H</span>,
+    <span class="v">response_mask</span>
+    <span class="g">)</span>
+  </div>
+  <div class="f-note">
+    实现：<code>entropy_from_logits = logsumexp(logits) − Σ p·logits</code>（数值稳定版）。
+    在 <code>update_policy</code> 中作为 <strong>负向加项</strong>：<code>policy_loss = pg_loss − c_ent · L<sup>ent</sup></code>，
+    目的是鼓励探索（<span class="nk">c_ent &gt; 0</span> 时）。
+  </div>
+</div>
+
+<h3>13.6 KL Penalty 变体</h3>
+<div class="formula" id="f-kl">
+  <div class="f-title">4 种 KL 散度实现 — <code>kl_penalty</code>:242</div>
+  <div class="eq">
+    <span class="k">kl</span><sup>forward</sup> <span class="op">=</span>
+    <span class="v">log π<sub>θ</sub></span> <span class="op">−</span> <span class="s">log π<sub>ref</sub></span>
+    <span style="color:var(--text-faint)"> ("kl")</span>
+  </div>
+  <div class="eq">
+    <span class="k">kl</span><sup>abs</sup> <span class="op">=</span>
+    <span class="g">|</span><span class="v">log π<sub>θ</sub></span> <span class="op">−</span> <span class="s">log π<sub>ref</sub></span><span class="g">|</span>
+    <span style="color:var(--text-faint)"> ("abs")</span>
+  </div>
+  <div class="eq">
+    <span class="k">kl</span><sup>mse</sup> <span class="op">=</span>
+    <span class="num">½</span>
+    <span class="g">(</span><span class="v">log π<sub>θ</sub></span> <span class="op">−</span> <span class="s">log π<sub>ref</sub></span><span class="g">)</span><sup>2</sup>
+    <span style="color:var(--text-faint)"> ("mse")</span>
+  </div>
+  <div class="eq">
+    <span class="k">kl</span><sup>low_var</sup> <span class="op">=</span>
+    <span class="g">clip</span><span class="g">(</span>
+    <span class="g">exp</span>(<span class="s">log π<sub>ref</sub></span> <span class="op">−</span> <span class="v">log π<sub>θ</sub></span>)
+    <span class="op">−</span> (<span class="s">log π<sub>ref</sub></span> <span class="op">−</span> <span class="v">log π<sub>θ</sub></span>)
+    <span class="op">−</span> <span class="num">1</span>,
+    <span class="op">−</span><span class="num">10</span>, <span class="num">10</span>
+    <span class="g">)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">"low_var_kl"</span> 源自 Schulman 2020 的低方差 KL 近似（<code>ratio − log(ratio) − 1</code>），
+    方差远小于 forward KL 且永远 ≥ 0。DeepSeek-GRPO 默认选用。
+    消费：<code>apply_kl_penalty</code>（reward 整形） 和 Actor <code>update_policy</code>（直接作 KL loss 加项）。
+  </div>
+</div>
+
+<h3>13.7 Value Loss（Critic 训练目标）</h3>
+<div class="formula" id="f-vfloss">
+  <div class="f-title">Clipped Value Loss — <code>compute_value_loss</code>:216</div>
+  <div class="eq">
+    <span class="k">V</span><sup>clip</sup><sub>t</sub> <span class="op">=</span>
+    <span class="g">clip</span><span class="g">(</span>
+    <span class="v">V<sub>θ</sub></span>(s<sub>t</sub>),
+    <span class="v">V</span><sub>old</sub>(s<sub>t</sub>) <span class="op">−</span> <span class="num">ε</span><sub>v</sub>,
+    <span class="v">V</span><sub>old</sub>(s<sub>t</sub>) <span class="op">+</span> <span class="num">ε</span><sub>v</sub>
+    <span class="g">)</span>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>vf1</sup><sub>t</sub> <span class="op">=</span>
+    <span class="g">(</span><span class="v">V<sub>θ</sub></span>(s<sub>t</sub>) <span class="op">−</span> <span class="k">Return</span><sub>t</sub><span class="g">)</span><sup>2</sup>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>vf2</sup><sub>t</sub> <span class="op">=</span>
+    <span class="g">(</span><span class="k">V</span><sup>clip</sup><sub>t</sub> <span class="op">−</span> <span class="k">Return</span><sub>t</sub><span class="g">)</span><sup>2</sup>
+  </div>
+  <div class="eq">
+    <span class="k">L</span><sup>vf</sup> <span class="op">=</span>
+    <span class="num">½</span>
+    <span class="g">·</span>
+    <span class="g">masked_mean</span><span class="g">(</span>
+    <span class="g">max</span><span class="g">(</span><span class="k">L</span><sup>vf1</sup>, <span class="k">L</span><sup>vf2</sup><span class="g">)</span>,
+    <span class="v">response_mask</span>
+    <span class="g">)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">ε<sub>v</sub></span>：<code>cliprange_value</code>（典型 0.5）；
+    <span class="nk">V<sub>old</sub></span>：采样时的 values（step ⑤ 得到）；
+    <span class="nk">取 max</span> = 防止 critic 对 value 做过大更新。消费：Critic <code>update_critic</code>。
+  </div>
+</div>
+
+<h3>13.8 Actor 总损失（三项线性组合）</h3>
+<div class="formula" id="f-actor-total">
+  <div class="f-title">Total Actor Loss — <code>dp_actor.py::update_policy</code>:258</div>
+  <div class="eq">
+    <span class="k">L</span><sup>actor</sup> <span class="op">=</span>
+    <span class="k">L</span><sup>pg</sup>
+    <span class="op">−</span>
+    <span class="num">c</span><sub>ent</sub> <span class="op">·</span> <span class="k">L</span><sup>ent</sup>
+    <span class="op">+</span>
+    <span class="num">c</span><sub>kl</sub> <span class="op">·</span>
+    <span class="g">masked_mean</span><span class="g">(</span><span class="k">kl</span>, <span class="v">mask</span><span class="g">)</span>
+    <span style="color:var(--text-faint)"> (kl 项仅当 use_kl_loss=True)</span>
+  </div>
+  <div class="f-note">
+    <span class="nk">c<sub>ent</sub></span> = <code>entropy_coeff</code>（典型 0.0 ~ 0.01）；
+    <span class="nk">c<sub>kl</sub></span> = <code>kl_loss_coef</code>（GRPO 风格，typically 0.001 ~ 0.01）。
+    <strong>注意：</strong>reward shaping 的 KL（§13.1）与 actor loss 的 KL（本式）是<strong>两个不同位置</strong>的 KL，可择一或共存。
+  </div>
+</div>
+
+<h3>13.9 Mini-batch / Micro-batch 层级</h3>
+<pre><code><span class="cmt"># 每次 update_policy 执行的内层循环 (dp_actor.py:223-277)</span>
+<span class="kw">for</span> epoch <span class="kw">in</span> <span class="fn">range</span>(ppo_epochs):                   <span class="cmt"># 重复多轮 (典型 1-4)</span>
+    <span class="kw">for</span> batch_idx, mini_batch <span class="kw">in</span> <span class="fn">enumerate</span>(batches):
+        actor_optimizer.<span class="fn">zero_grad</span>()
+        <span class="kw">for</span> micro_batch <span class="kw">in</span> mini_batch.<span class="fn">split</span>(ppo_micro_batch_size):
+            entropy, log_prob = <span class="var">self</span>.<span class="fn">_forward_micro_batch</span>(micro_batch)
+            pg_loss, ... = core_algos.<span class="fn">compute_policy_loss</span>(...)
+            loss = (pg_loss <span class="op">-</span> c_ent<span class="op">*</span>entropy_loss <span class="op">+</span> c_kl<span class="op">*</span>kl_loss) <span class="op">/</span> grad_accum
+            loss.<span class="fn">backward</span>()       <span class="cmt"># 累积 grad</span>
+        grad_norm = actor_module.<span class="fn">clip_grad_norm_</span>(grad_clip)
+        actor_optimizer.<span class="fn">step</span>()    <span class="cmt"># 1 次 update</span></code></pre>
+
+<!-- =========== §14 MATRIX =========== -->
+<h2 id="sec-matrix"><span class="n">14</span>能力矩阵与关键代码路径</h2>
+
+<h3>14.1 Worker × 方法能力矩阵</h3>
+<table>
+  <tr>
+    <th>方法</th>
+    <th>ActorRolloutRefWorker</th>
+    <th>CriticWorker</th>
+    <th>RewardModelWorker</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>init_model</code></td>
+    <td>✅ 所有 role</td>
+    <td>✅</td>
+    <td>✅</td>
+    <td>构造模型 + FSDP + optimizer</td>
+  </tr>
+  <tr>
+    <td><code>generate_sequences</code></td>
+    <td>✅ 仅当 _is_rollout</td>
+    <td>—</td>
+    <td>—</td>
+    <td>Hybrid Engine vLLM 采样</td>
+  </tr>
+  <tr>
+    <td><code>compute_log_prob</code></td>
+    <td>✅ 仅当 _is_actor</td>
+    <td>—</td>
+    <td>—</td>
+    <td>重算 old_log_probs</td>
+  </tr>
+  <tr>
+    <td><code>compute_ref_log_prob</code></td>
+    <td>✅ 仅当 _is_ref</td>
+    <td>—</td>
+    <td>—</td>
+    <td>reference model 前向</td>
+  </tr>
+  <tr>
+    <td><code>update_actor</code></td>
+    <td>✅ 仅当 _is_actor</td>
+    <td>—</td>
+    <td>—</td>
+    <td>PPO 策略更新</td>
+  </tr>
+  <tr>
+    <td><code>compute_values</code></td>
+    <td>—</td>
+    <td>✅</td>
+    <td>—</td>
+    <td>critic forward</td>
+  </tr>
+  <tr>
+    <td><code>update_critic</code></td>
+    <td>—</td>
+    <td>✅</td>
+    <td>—</td>
+    <td>value loss 更新</td>
+  </tr>
+  <tr>
+    <td><code>compute_rm_score</code></td>
+    <td>—</td>
+    <td>—</td>
+    <td>✅</td>
+    <td>神经 RM 打分</td>
+  </tr>
+  <tr>
+    <td><code>save_checkpoint</code></td>
+    <td>✅ 仅当 _is_actor</td>
+    <td>✅</td>
+    <td>—</td>
+    <td>RM 通常不训练，无需保存</td>
+  </tr>
+</table>
+
+<h3>14.2 配置项一览</h3>
+<div class="kv-list">
+  <div class="kv"><div class="kv-k">actor_rollout_ref.actor.strategy</div><div class="kv-v"><code>fsdp</code> / <code>megatron</code> — 切换训练后端。Search-R1 默认 fsdp。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.rollout.name</div><div class="kv-v"><code>vllm</code> / <code>hf</code> — 切换推理后端。Search-R1 默认 vllm。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.actor.use_kl_loss</div><div class="kv-v">布尔；GRPO 风格的 "KL 在 loss 里" vs PPO 风格的 "KL 在 reward 里"。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.actor.state_masking</div><div class="kv-v">Search-R1 专属；屏蔽 &lt;information&gt; 里检索出来的 token。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.actor.use_dynamic_bsz</div><div class="kv-v">按 <code>max_token_len_per_gpu</code> 动态重排 micro_batch，提高 token 利用率。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.actor.ulysses_sequence_parallel_size</div><div class="kv-v">Ulysses SP 组大小，&gt;1 启用序列并行。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.rollout.tensor_model_parallel_size</div><div class="kv-v">vLLM TP 大小，必须 ≤ world_size。</div></div>
+  <div class="kv"><div class="kv-k">actor_rollout_ref.rollout.gpu_memory_utilization</div><div class="kv-v">vLLM 对剩余 GPU 显存的占比（FSDP 占走后剩下的）。</div></div>
+  <div class="kv"><div class="kv-k">critic.cliprange_value</div><div class="kv-v">value function clip 范围，典型 0.5。</div></div>
+  <div class="kv"><div class="kv-k">algorithm.adv_estimator</div><div class="kv-v"><code>gae</code> (PPO) / <code>grpo</code>。</div></div>
+  <div class="kv"><div class="kv-k">algorithm.kl_ctrl.type</div><div class="kv-v"><code>fixed</code> / <code>adaptive</code>（Adaptive KL Controller, PPO 1909.08593）。</div></div>
+</div>
+
+<h3>14.3 关键代码文件导航</h3>
+<pre><code><span class="cmt"># 算法核心</span>
+verl/trainer/ppo/core_algos.py           <span class="cmt"># 所有数学公式 (GAE/GRPO/PPO loss/value loss/KL/entropy)</span>
+verl/trainer/ppo/ray_trainer.py          <span class="cmt"># Driver 主循环 (fit)，apply_kl_penalty / compute_advantage</span>
+
+<span class="cmt"># Worker 算法层</span>
+verl/workers/actor/dp_actor.py           <span class="cmt"># DataParallelPPOActor.update_policy (290 行 PPO 全部细节)</span>
+verl/workers/critic/dp_critic.py         <span class="cmt"># DataParallelPPOCritic.update_critic (value loss)</span>
+
+<span class="cmt"># Worker 分布式层</span>
+verl/workers/fsdp_workers.py             <span class="cmt"># 3 个 Worker 类，1055 行</span>
+verl/workers/megatron_workers.py         <span class="cmt"># Megatron 版 736 行</span>
+
+<span class="cmt"># 引擎</span>
+verl/workers/rollout/vllm_rollout/vllm_rollout.py <span class="cmt"># 227 行 vLLM 集成</span>
+verl/workers/sharding_manager/fsdp_vllm.py        <span class="cmt"># 134 行热切换</span>
+verl/workers/sharding_manager/fsdp_ulysses.py     <span class="cmt"># 88 行 SP 数据重组</span>
+
+<span class="cmt"># Search-R1 扩展</span>
+search_r1/llm_agent/generation.py        <span class="cmt"># LLMGenerationManager，多轮检索循环</span>
+search_r1/llm_agent/tensor_helper.py     <span class="cmt"># loss_mask / info_mask 构造</span></code></pre>
+
+<div class="warn">
+  <strong>易踩坑点：</strong><br>
+  1. vLLM 返回的 <code>log_probs</code> <strong>不要</strong>直接作 <code>old_log_probs</code>（数值差异会污染 PPO ratio）。<br>
+  2. <code>response_mask = attention_mask[:, -response_length:]</code> 而不是 <code>:-response_length</code>——记错方向会 crash。<br>
+  3. <code>value[:, -response_length-1:-1]</code> 的切片技巧与标签右移有关，改动前务必理解。<br>
+  4. Hybrid Engine 下，如果不 <code>offload_model_weights()</code>，vLLM 和 FSDP 会同时占用 GPU 显存 → OOM。<br>
+  5. <code>update_policy</code> 内有外层 <code>ppo_epochs</code> 循环——<strong>多轮 PPO 更新同一批数据</strong>，ratio 会偏离 1，clip 才起作用。
+</div>
+
+<div class="footer">
+  Generated for <strong>Search-R1</strong> · <code>verl/workers/</code> 模块深度解析 ·
+  配套阅读：<a href="verl_architecture.html">verl 整体架构</a> ·
+  <a href="ppo_ray_flowchart.html">PPO Ray 编排流程</a> ·
+  <a href="ppo_full_guide.html">PPO 全指南</a> ·
+  <a href="multi_step_retrieval_flow.html">多步检索流程</a>
+</div>
+
+</body>
+</html>

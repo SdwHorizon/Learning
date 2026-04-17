@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ray 框架 PPO 训练 · 任务调度与分配流程图</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.0/dist/mermaid.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
+    color: #1f2937;
+    background: #f7f9fc;
+    line-height: 1.7;
+  }
+  .container { max-width: 1280px; margin: 0 auto; padding: 32px 24px; }
+  header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #6d28d9 100%);
+    color: #fff;
+    padding: 48px 24px;
+    text-align: center;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  }
+  header h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: 1px; }
+  header p { margin: 0; opacity: 0.85; font-size: 15px; }
+
+  h2 {
+    font-size: 22px;
+    margin: 40px 0 16px;
+    padding: 10px 16px;
+    border-left: 5px solid #2563eb;
+    background: #eff6ff;
+    border-radius: 4px;
+  }
+  h3 {
+    font-size: 17px;
+    margin: 24px 0 12px;
+    color: #1e3a8a;
+  }
+  p { margin: 10px 0; }
+
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px;
+    margin: 20px 0;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    border: 1px solid #e5e7eb;
+  }
+
+  .mermaid {
+    text-align: center;
+    background: #fff;
+    padding: 18px 12px;
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 14px 0;
+    font-size: 13px;
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 14px;
+    border: 1px solid #e5e7eb;
+    background: #fafafa;
+  }
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+  .dot-driver::before { background: #60a5fa; }
+  .dot-local::before  { background: #a78bfa; }
+  .dot-remote::before { background: #34d399; }
+  .dot-ray::before    { background: #fbbf24; }
+  .dot-data::before   { background: #f87171; }
+
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 14px 18px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  code { font-family: "JetBrains Mono", Consolas, Menlo, monospace; }
+  p code, li code, td code {
+    background: #f1f5f9;
+    color: #be185d;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  th, td {
+    border: 1px solid #e5e7eb;
+    padding: 10px 12px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #f3f4f6; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+
+  .toc {
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    padding: 16px 20px;
+    border-radius: 10px;
+    columns: 2;
+    column-gap: 32px;
+    font-size: 14px;
+  }
+  .toc a { color: #3730a3; text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc ol { padding-left: 22px; margin: 0; }
+  .toc li { margin: 5px 0; break-inside: avoid; }
+
+  .note {
+    background: #fef3c7;
+    border-left: 4px solid #f59e0b;
+    padding: 10px 14px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 14px;
+  }
+  .tip {
+    background: #ecfdf5;
+    border-left: 4px solid #10b981;
+    padding: 10px 14px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 14px;
+  }
+
+  @media (max-width: 720px) {
+    .toc { columns: 1; }
+    header h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ray 框架 PPO 训练 · 任务调度与分配流程图</h1>
+  <p>Single Controller 架构 · Placement Group · Colocated Worker · Dispatch / Collect</p>
+</header>
+
+<div class="container">
+
+  <!-- Table of Contents -->
+  <div class="toc">
+    <strong>目录</strong>
+    <ol>
+      <li><a href="#arch">整体架构：Single Controller 模式</a></li>
+      <li><a href="#role">角色与资源池配置</a></li>
+      <li><a href="#placement">Placement Group 与 GPU 分配</a></li>
+      <li><a href="#init">Worker 初始化与 Spawn 拆分</a></li>
+      <li><a href="#dispatch">Dispatch / Execute / Collect 调用链</a></li>
+      <li><a href="#fit">fit() 训练主循环流水线</a></li>
+      <li><a href="#timeline">时序图：单个 Step 的调度节奏</a></li>
+      <li><a href="#summary">调度特性总结</a></li>
+    </ol>
+  </div>
+
+  <div class="legend">
+    <span class="dot-driver">Driver 本地计算</span>
+    <span class="dot-remote">远程 Worker (GPU)</span>
+    <span class="dot-ray">Ray 调度层</span>
+    <span class="dot-data">数据流 (DataProto)</span>
+    <span class="dot-local">资源管理</span>
+  </div>
+
+  <!-- 1. Architecture -->
+  <h2 id="arch">一、整体架构：Single Controller 模式</h2>
+  <div class="card">
+    <p>
+      <code>RayPPOTrainer</code> 运行在单一 Driver 进程中，负责<strong>编排整个 PPO 数据流</strong>。
+      所有重计算（生成、log_prob、价值估计、Actor/Critic 更新）都通过 <strong>RPC</strong> 分发到远程 Ray Actor 上执行。
+      Driver 仅执行轻量级任务（奖励计算、Advantage 计算、负载均衡）。
+    </p>
+
+    <div class="mermaid">
+flowchart LR
+    subgraph Driver["🧠 Driver 进程 (RayPPOTrainer.fit)"]
+        direction TB
+        D1[DataLoader<br/>加载 batch]
+        D2[编排数据流]
+        D3[compute_advantage<br/>本地计算]
+        D4[reward_fn<br/>规则奖励]
+        D1 --> D2 --> D3
+        D2 --> D4
+    end
+
+    subgraph RayCluster["☁️ Ray Cluster (分布式 GPU 集群)"]
+        direction TB
+        subgraph Pool["RayResourcePool"]
+            W1["WorkerDict #0<br/>actor+rollout+ref"]
+            W2["WorkerDict #1<br/>actor+rollout+ref"]
+            W3["WorkerDict #N<br/>actor+rollout+ref"]
+        end
+        subgraph CriticPool["Critic Pool (可选)"]
+            C1[Critic #0]
+            C2[Critic #N]
+        end
+    end
+
+    D2 -.RPC 生成.-> W1
+    D2 -.RPC 生成.-> W2
+    D2 -.RPC 生成.-> W3
+    D2 -.RPC update.-> CriticPool
+    W1 -.DataProto.-> D2
+    W2 -.DataProto.-> D2
+    CriticPool -.DataProto.-> D2
+
+    classDef driver fill:#dbeafe,stroke:#1e40af,color:#1e3a8a;
+    classDef worker fill:#d1fae5,stroke:#047857,color:#064e3b;
+    classDef ray fill:#fef3c7,stroke:#b45309,color:#78350f;
+    class Driver driver;
+    class W1,W2,W3,C1,C2 worker;
+    class RayCluster,Pool,CriticPool ray;
+    </div>
+
+    <div class="note">
+      <strong>关键特点：</strong>Driver 与 Worker 之间通过 Ray 的 Object Store 传递 <code>DataProto</code>，
+      默认所有 RPC 调用都是 <code>blocking=True</code>，Driver 用 <code>ray.get()</code> 等待 Worker 完成后才进入下一阶段。
+    </div>
+  </div>
+
+  <!-- 2. Role & ResourcePool -->
+  <h2 id="role">二、角色与资源池配置</h2>
+  <div class="card">
+    <p>
+      <code>Role</code> 枚举定义了 PPO 中每个功能模块；<code>ResourcePoolManager</code> 把多个 Role 映射到共享的 GPU 资源池，
+      使得 <strong>Hybrid Engine</strong> 可以将 Actor / Rollout / RefPolicy 合并到同一组 GPU 上。
+    </p>
+
+    <div class="mermaid">
+flowchart TB
+    subgraph Roles["Role 枚举"]
+        R1[Role.ActorRollout<br/>策略 + vLLM 生成]
+        R2[Role.Critic<br/>价值网络]
+        R3[Role.RefPolicy<br/>参考策略]
+        R4[Role.RewardModel<br/>奖励模型 可选]
+    end
+
+    subgraph Mapping["role_worker_mapping"]
+        M1[ActorRollout → ActorRolloutRefWorker]
+        M2[Critic → CriticWorker]
+        M3[RefPolicy → ActorRolloutRefWorker]
+        M4[RewardModel → RewardModelWorker]
+    end
+
+    subgraph Pools["ResourcePoolManager"]
+        P1[global_pool<br/>process_on_nodes=8 8]
+        P2[可选: critic_pool]
+    end
+
+    R1 --> M1 --> P1
+    R2 --> M2 --> P1
+    R3 --> M3 --> P1
+    R4 --> M4 --> P1
+
+    P1 --> PG1[(Placement Group<br/>16 bundles<br/>每 bundle: CPU+GPU)]
+
+    classDef role fill:#fce7f3,stroke:#be185d,color:#831843;
+    classDef map fill:#e0e7ff,stroke:#4338ca,color:#312e81;
+    classDef pool fill:#fef3c7,stroke:#b45309,color:#78350f;
+    class R1,R2,R3,R4 role;
+    class M1,M2,M3,M4 map;
+    class P1,P2,PG1 pool;
+    </div>
+
+    <h3>资源池规格示例</h3>
+<pre><code>resource_pool_spec = {"global_pool": [8, 8]}  # 2 个节点，每节点 8 GPU
+mapping = {
+    Role.ActorRollout: "global_pool",
+    Role.Critic:       "global_pool",
+    Role.RefPolicy:    "global_pool",
+}
+# 三个 Role 共享 16 个 GPU，通过 create_colocated_worker_cls 合并到同一进程
+</code></pre>
+  </div>
+
+  <!-- 3. Placement Group -->
+  <h2 id="placement">三、Placement Group 与 GPU 分配</h2>
+  <div class="card">
+    <p>
+      Ray 通过 <strong>Placement Group</strong> 预留一组 bundle（资源单元），然后将 Worker 用
+      <code>PlacementGroupSchedulingStrategy</code> 调度到指定 bundle。
+      <code>STRICT_PACK</code> 策略确保同一模型的 Workers 在物理节点上紧密打包。
+    </p>
+
+    <div class="mermaid">
+flowchart LR
+    subgraph Node0["🖥️ Node 0 (8 GPU)"]
+        direction TB
+        B00[bundle#0<br/>GPU0 + CPU]
+        B01[bundle#1<br/>GPU1 + CPU]
+        B02[bundle#2<br/>GPU2 + CPU]
+        B03[bundle#3~7 ...]
+        PG0{{Placement Group 0<br/>STRICT_PACK}}
+        PG0 --- B00
+        PG0 --- B01
+        PG0 --- B02
+        PG0 --- B03
+    end
+
+    subgraph Node1["🖥️ Node 1 (8 GPU)"]
+        direction TB
+        B10[bundle#0<br/>GPU0 + CPU]
+        B11[bundle#1<br/>GPU1 + CPU]
+        B12[bundle#2~7 ...]
+        PG1{{Placement Group 1<br/>STRICT_PACK}}
+        PG1 --- B10
+        PG1 --- B11
+        PG1 --- B12
+    end
+
+    WG["🚀 RayWorkerGroup<br/>world_size=16"]
+    WG -.调度.-> B00
+    WG -.调度.-> B01
+    WG -.调度.-> B10
+    WG -.调度.-> B11
+
+    classDef node fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e;
+    classDef bundle fill:#fef9c3,stroke:#a16207,color:#713f12;
+    classDef pg fill:#fce7f3,stroke:#be185d,color:#831843;
+    classDef wg fill:#d1fae5,stroke:#047857,color:#064e3b;
+    class Node0,Node1 node;
+    class B00,B01,B02,B03,B10,B11,B12 bundle;
+    class PG0,PG1 pg;
+    class WG wg;
+    </div>
+
+    <h3>核心代码片段</h3>
+<pre><code># verl/single_controller/ray/base.py
+pg_scheme = [[{"CPU": max_collocate_count, "GPU": 1}
+               for _ in range(process_count)]
+             for process_count in self._store]
+
+pgs = [placement_group(bundles=bundles, strategy="STRICT_PACK", ...)
+       for bundles in pg_scheme]
+ray.get([pg.ready() for pg in pgs])  # 阻塞等待调度成功
+</code></pre>
+  </div>
+
+  <!-- 4. Worker Init -->
+  <h2 id="init">四、Worker 初始化与 Spawn 拆分</h2>
+  <div class="card">
+    <p>
+      初始化阶段最精妙的设计是 <strong>colocated workers</strong>：多个角色类（Actor/Rollout/Ref）被合并到一个
+      <code>WorkerDict</code> 里，作为同一个 Ray Actor 启动。启动后通过 <code>spawn</code> 在逻辑上拆分出多个 WorkerGroup，
+      让 Driver 可以像调用独立对象一样使用它们。
+    </p>
+
+    <div class="mermaid">
+flowchart TB
+    A[init_workers 开始] --> B[ResourcePoolManager.create_resource_pool<br/>创建 Placement Groups]
+    B --> C[遍历每个 resource_pool<br/>收集其上的 class_dict]
+    C --> D[create_colocated_worker_cls<br/>合并多个 Role 的类]
+    D --> E[WorkerDict 类<br/>继承 Worker 基类<br/>持有 worker_dict 属性]
+    E --> F[monkey-patch<br/>绑定 actor_rollout_xxx / critic_xxx 方法]
+    F --> G[ray.remote WorkerDict<br/>包装为 Ray Actor]
+    G --> H[RayWorkerGroup._init_with_resource_pool]
+    H --> I["逐个 bundle 创建 Ray Actor<br/>注入 WORLD_SIZE / RANK / MASTER_ADDR"]
+    I --> J[rank 0 Worker 注册<br/>register_center_actor]
+    J --> K[其他 Worker 从 register_center<br/>获取 MASTER_ADDR:PORT]
+    K --> L[wg_dict.spawn prefix_set]
+    L --> M["为每个前缀创建逻辑 WorkerGroup<br/>重绑定方法名:<br/>actor_rollout_generate → generate"]
+    M --> N["all_wg['actor_rollout']<br/>all_wg['critic']<br/>all_wg['ref']"]
+    N --> O[调用各 wg.init_model 初始化模型权重]
+
+    classDef start fill:#dbeafe,stroke:#1e40af;
+    classDef proc  fill:#fef3c7,stroke:#b45309;
+    classDef ray   fill:#d1fae5,stroke:#047857;
+    classDef done  fill:#fce7f3,stroke:#be185d;
+    class A start;
+    class B,C,D,E,F proc;
+    class G,H,I,J,K ray;
+    class L,M,N,O done;
+    </div>
+
+    <h3>WorkerDict 方法映射</h3>
+    <table>
+      <tr><th>Driver 端调用</th><th>WorkerDict 内部绑定</th><th>最终转发</th></tr>
+      <tr><td><code>actor_rollout_wg.generate_sequences(...)</code></td>
+          <td><code>WorkerDict.actor_rollout_generate_sequences</code></td>
+          <td><code>self.worker_dict["actor_rollout"].generate_sequences(...)</code></td></tr>
+      <tr><td><code>critic_wg.compute_values(...)</code></td>
+          <td><code>WorkerDict.critic_compute_values</code></td>
+          <td><code>self.worker_dict["critic"].compute_values(...)</code></td></tr>
+      <tr><td><code>ref_policy_wg.compute_ref_log_prob(...)</code></td>
+          <td><code>WorkerDict.ref_compute_ref_log_prob</code></td>
+          <td><code>self.worker_dict["ref"].compute_ref_log_prob(...)</code></td></tr>
+    </table>
+  </div>
+
+  <!-- 5. Dispatch -->
+  <h2 id="dispatch">五、Dispatch / Execute / Collect 调用链</h2>
+  <div class="card">
+    <p>
+      Worker 的方法通过 <code>@register(dispatch_mode=..., execute_mode=...)</code> 装饰器声明调度模式。
+      <code>_bind_worker_method</code> 在创建 RayWorkerGroup 时读取 <code>MAGIC_ATTR</code>，
+      把 Worker 方法包装为 Driver 端可调用的函数。
+    </p>
+
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant D as Driver<br/>actor_rollout_wg
+    participant DF as dispatch_fn<br/>(e.g. DP_COMPUTE_PROTO)
+    participant EF as execute_fn<br/>(execute_all_async)
+    participant R as Ray<br/>(RPC)
+    participant W1 as Worker #0 (GPU0)
+    participant WN as Worker #N (GPUN)
+    participant CF as collect_fn<br/>(concat DataProto)
+
+    D->>DF: wg.generate_sequences(batch: DataProto)
+    Note over DF: DataProto.chunk(world_size)<br/>切成 N 个分片
+    DF->>EF: (splitted_args, splitted_kwargs)
+    EF->>R: ray remote 调用
+    par 并行执行
+        R->>W1: method(shard_0)
+        R->>WN: method(shard_N)
+    end
+    W1-->>R: ObjectRef_0
+    WN-->>R: ObjectRef_N
+    R-->>EF: [ObjectRef_0, ..., ObjectRef_N]
+    EF-->>D: output (futures)
+    Note over D: blocking=True → ray.get(output)
+    D->>CF: collect_fn(output)
+    CF-->>D: DataProto.concat([shard_0, ..., shard_N])
+    </div>
+
+    <h3>常用 Dispatch 模式</h3>
+    <table>
+      <tr><th>模式</th><th>dispatch 行为</th><th>collect 行为</th><th>典型用途</th></tr>
+      <tr><td><code>ONE_TO_ALL</code></td>
+          <td>把参数原样广播给所有 Worker</td>
+          <td>返回所有 Worker 输出列表</td>
+          <td><code>init_model</code>、<code>save_checkpoint</code></td></tr>
+      <tr><td><code>ALL_TO_ALL</code></td>
+          <td>不做变换</td>
+          <td>不做变换</td>
+          <td>通用 RPC</td></tr>
+      <tr><td><code>DP_COMPUTE_PROTO</code></td>
+          <td><code>DataProto.chunk(world_size)</code> 切分</td>
+          <td><code>DataProto.concat(...)</code> 拼接</td>
+          <td><code>generate_sequences</code>、<code>update_actor</code>、<code>compute_values</code></td></tr>
+      <tr><td><code>DP_COMPUTE_METRIC</code></td>
+          <td>同上</td>
+          <td>保留为列表（不拼接）</td>
+          <td>返回 metrics 字典</td></tr>
+    </table>
+
+    <h3>func_generator 闭包</h3>
+<pre><code># verl/single_controller/ray/base.py
+def func_generator(self, method_name, dispatch_fn, collect_fn, execute_fn, blocking):
+    def func(*args, **kwargs):
+        args, kwargs = dispatch_fn(self, *args, **kwargs)   # 1. 切分
+        output = execute_fn(method_name, *args, **kwargs)   # 2. RPC
+        if blocking:
+            output = ray.get(output)                        # 3. 等待
+        output = collect_fn(self, output)                   # 4. 拼接
+        return output
+    return func
+</code></pre>
+  </div>
+
+  <!-- 6. Fit Pipeline -->
+  <h2 id="fit">六、fit() 训练主循环流水线</h2>
+  <div class="card">
+    <p>每个训练 step 的完整数据流与任务分发：</p>
+
+    <div class="mermaid">
+flowchart TB
+    Start(["🚀 for batch in dataloader"]) --> S1
+    S1["① batch = DataProto.from_single_dict<br/>batch.repeat(n_agent)"]:::driver --> S2
+
+    S2{"do_search ?"}:::branch
+    S2 -- "否" --> G1["② actor_rollout_wg.generate_sequences batch<br/>🌐 RPC → 所有 Rollout Worker (vLLM)"]:::remote
+    S2 -- "是 (多轮检索)" --> G2["② generation_manager.run_llm_loop<br/>循环: LLM 生成 → 检索 → 拼接<br/>内部多次调用 actor_rollout_wg.generate_sequences"]:::remote
+    G2 --> G3["actor_rollout_wg.compute_log_prob final_output<br/>🌐 RPC 获取 old_log_probs"]:::remote
+
+    G1 --> S3
+    G3 --> S3
+    S3["③ _balance_batch<br/>按 token 数重排"]:::driver --> S4
+
+    S4{"use_reference_policy ?"}:::branch
+    S4 -- "是" --> REF["④ ref_policy_wg.compute_ref_log_prob<br/>🌐 RPC → Ref Worker"]:::remote
+    S4 -- "否" --> S5
+    REF --> S5
+
+    S5{"use_critic (GAE) ?"}:::branch
+    S5 -- "是" --> CV["⑤ critic_wg.compute_values<br/>🌐 RPC → Critic Worker"]:::remote
+    S5 -- "否 (GRPO)" --> S6
+    CV --> S6
+
+    S6{"use_rm ?"}:::branch
+    S6 -- "是" --> RM["⑥ rm_wg.compute_rm_score<br/>🌐 RPC → RM Worker"]:::remote
+    S6 -- "否" --> S7
+    RM --> S7
+
+    S7["⑦ reward_tensor = reward_fn batch<br/>🧮 本地规则奖励"]:::driver --> S8
+    S8["⑧ apply_kl_penalty (可选)<br/>🧮 本地 KL 惩罚"]:::driver --> S9
+    S9["⑨ compute_advantage (GAE / GRPO)<br/>🧮 本地 Advantage 计算"]:::driver --> S10
+
+    S10{"use_critic ?"}:::branch
+    S10 -- "是" --> UC["⑩ critic_wg.update_critic<br/>🌐 RPC → Critic 反向传播"]:::remote
+    S10 -- "否" --> S11
+    UC --> S11
+
+    S11{"global_steps ≥ critic_warmup ?"}:::branch
+    S11 -- "是" --> UA["⑪ actor_rollout_wg.update_actor<br/>🌐 RPC → Actor 反向传播"]:::remote
+    S11 -- "否" --> S12
+    UA --> S12
+
+    S12["⑫ log metrics<br/>global_steps += 1"]:::driver --> End(["回到 for 循环"])
+
+    classDef driver fill:#dbeafe,stroke:#1e40af,color:#1e3a8a;
+    classDef remote fill:#d1fae5,stroke:#047857,color:#064e3b;
+    classDef branch fill:#fef3c7,stroke:#b45309,color:#78350f;
+    </div>
+
+    <div class="tip">
+      <strong>💡 注意：</strong>所有 <strong>🌐 远程调用</strong>默认都是阻塞的，
+      Driver 等到所有 Worker 返回并 concat 完成后才进入下一步。因此各阶段严格串行，
+      没有跨阶段的流水并行（这是 single-controller 模式的代价）。
+    </div>
+  </div>
+
+  <!-- 7. Timeline -->
+  <h2 id="timeline">七、时序图：单个 Step 的调度节奏</h2>
+  <div class="card">
+    <p>下图从时间维度展示一个训练 step 内 Driver 与各类 Worker 的协作关系。</p>
+
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant DL as Dataloader
+    participant DR as Driver<br/>(RayPPOTrainer)
+    participant AR as ActorRollout WG<br/>(vLLM + FSDP)
+    participant RF as RefPolicy WG
+    participant CR as Critic WG
+    participant RM as RewardModel WG
+    participant LG as Logger
+
+    DL->>DR: next batch
+    DR->>DR: DataProto.from_single_dict<br/>repeat(n_agent)
+
+    rect rgb(209, 250, 229)
+    Note over DR,AR: 阶段 1 · 生成 (最耗时)
+    DR->>AR: generate_sequences(batch)
+    AR-->>DR: responses + old_log_probs
+    end
+
+    DR->>DR: _balance_batch<br/>按 token 数重排
+
+    rect rgb(224, 231, 255)
+    Note over DR,RF: 阶段 2 · 参考策略 log_prob
+    DR->>RF: compute_ref_log_prob(batch)
+    RF-->>DR: ref_log_prob
+    end
+
+    rect rgb(254, 243, 199)
+    Note over DR,CR: 阶段 3 · 价值估计 (GAE 时)
+    DR->>CR: compute_values(batch)
+    CR-->>DR: values
+    end
+
+    rect rgb(254, 226, 226)
+    Note over DR,RM: 阶段 4 · 奖励计算
+    alt use_rm = True
+        DR->>RM: compute_rm_score(batch)
+        RM-->>DR: rm_score
+    end
+    DR->>DR: reward_fn(batch)<br/>规则奖励
+    DR->>DR: apply_kl_penalty
+    DR->>DR: compute_advantage<br/>(GAE / GRPO)
+    end
+
+    rect rgb(237, 233, 254)
+    Note over DR,CR: 阶段 5 · Critic 更新
+    DR->>CR: update_critic(batch)
+    CR-->>DR: critic_metrics
+    end
+
+    rect rgb(220, 252, 231)
+    Note over DR,AR: 阶段 6 · Actor 更新
+    DR->>AR: update_actor(batch)
+    AR-->>DR: actor_metrics
+    end
+
+    DR->>LG: logger.log(metrics, step)
+    Note over DR: global_steps += 1<br/>进入下一个 step
+    </div>
+
+    <div class="note">
+      <strong>观察：</strong>Actor、Rollout、RefPolicy 虽然是不同的逻辑 WorkerGroup，
+      但在 Hybrid Engine 模式下它们实际上是<strong>同一批 Ray Actor 的不同方法</strong>。
+      所以阶段 1 / 2 / 6 共享同一组 GPU —— 这样做的前提是它们不会同时运行。
+    </div>
+  </div>
+
+  <!-- 8. Summary -->
+  <h2 id="summary">八、调度特性总结</h2>
+  <div class="card">
+    <table>
+      <tr>
+        <th>特性</th>
+        <th>实现机制</th>
+        <th>代码位置</th>
+      </tr>
+      <tr>
+        <td>GPU 复用 (Hybrid Engine)</td>
+        <td>多个 Role 映射到同一资源池 → <code>create_colocated_worker_cls</code> 合并为 <code>WorkerDict</code></td>
+        <td><code>ray/base.py:420</code></td>
+      </tr>
+      <tr>
+        <td>数据自动切分</td>
+        <td><code>DP_COMPUTE_PROTO</code> 模式 → <code>DataProto.chunk(world_size)</code></td>
+        <td><code>decorator.py:272</code></td>
+      </tr>
+      <tr>
+        <td>结果自动拼接</td>
+        <td><code>collect_dp_compute_data_proto</code> → <code>DataProto.concat</code></td>
+        <td><code>decorator.py:289</code></td>
+      </tr>
+      <tr>
+        <td>序列长度负载均衡</td>
+        <td><code>_balance_batch</code> 用 <code>get_seqlen_balanced_partitions</code> 重排</td>
+        <td><code>ray_trainer.py:695</code></td>
+      </tr>
+      <tr>
+        <td>批大小对齐</td>
+        <td><code>pad_dataproto_to_divisor</code> 确保 batch_size % world_size == 0</td>
+        <td><code>ray_trainer.py:523</code></td>
+      </tr>
+      <tr>
+        <td>分布式初始化</td>
+        <td>rank 0 注册 <code>register_center_actor</code>，其他 rank 从中拿 MASTER_ADDR</td>
+        <td><code>ray/base.py:266</code></td>
+      </tr>
+      <tr>
+        <td>物理调度</td>
+        <td>Ray Placement Group + <code>STRICT_PACK</code> 策略</td>
+        <td><code>ray/base.py:64</code></td>
+      </tr>
+      <tr>
+        <td>同步串行流水</td>
+        <td><code>blocking=True</code> + <code>ray.get()</code>；阶段间无并行</td>
+        <td><code>ray/base.py:36</code></td>
+      </tr>
+      <tr>
+        <td>轻量级计算留在 Driver</td>
+        <td><code>reward_fn</code>、<code>apply_kl_penalty</code>、<code>compute_advantage</code></td>
+        <td><code>ray_trainer.py:869-893</code></td>
+      </tr>
+    </table>
+
+    <div class="tip">
+      <strong>🎯 设计哲学：</strong>
+      Single Controller 模式牺牲了一定的流水并行度，换取了：
+      <ol>
+        <li><strong>编程简单</strong> —— 整个 PPO 数据流在一个 <code>fit</code> 函数里线性可读</li>
+        <li><strong>调试友好</strong> —— Driver 单点日志，Advantage 等算法逻辑本地可断点</li>
+        <li><strong>资源利用高</strong> —— Hybrid Engine 让 Actor/Rollout/Ref 共享 GPU，避免 GPU 闲置</li>
+        <li><strong>扩展灵活</strong> —— 通过 <code>@register(dispatch_mode=...)</code> 可以为每个方法独立选择调度策略</li>
+      </ol>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: "default",
+    themeVariables: {
+      fontFamily: '-apple-system, "Segoe UI", "PingFang SC", sans-serif',
+      primaryColor: "#dbeafe",
+      primaryTextColor: "#1e3a8a",
+      primaryBorderColor: "#1e40af",
+      lineColor: "#475569",
+      fontSize: "14px"
+    },
+    flowchart: { curve: "basis", htmlLabels: true, useMaxWidth: true },
+    sequence: {
+      actorMargin: 50,
+      boxMargin: 10,
+      mirrorActors: false,
+      useMaxWidth: true
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PPO-RLHF Ray Architecture & Algorithm Deep Dive</title>
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['$','$'], ['\\(','\\)']], displayMath: [['$$','$$'], ['\\[','\\]']] },
+    svg: { fontCache: 'global' }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" async></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #161922;
+    --surface2: #1e2230;
+    --border: #2a2f3e;
+    --text: #c9d1d9;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --cyan: #39d0d8;
+    --pink: #f778ba;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7;
+    max-width: 1200px; margin: 0 auto; padding: 2rem;
+  }
+  h1 { font-size: 2.2rem; color: #fff; text-align: center; margin-bottom: .3rem; }
+  .subtitle { text-align: center; color: var(--text-dim); margin-bottom: 2.5rem; font-size: .95rem; }
+  h2 { font-size: 1.5rem; color: var(--accent); margin: 2.5rem 0 1rem; padding-bottom: .4rem; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1.15rem; color: var(--cyan); margin: 1.5rem 0 .6rem; }
+  p, li { margin-bottom: .5rem; }
+  ul { padding-left: 1.5rem; }
+  a { color: var(--accent); }
+  code { background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: .9em; color: var(--pink); }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.3rem 1.5rem; margin: 1rem 0; }
+  .card-title { font-weight: 700; color: var(--green); margin-bottom: .5rem; font-size: 1.05rem; }
+
+  /* Formula blocks */
+  .formula-box {
+    background: #1a1e2e; border-left: 4px solid var(--purple); border-radius: 6px;
+    padding: 1rem 1.3rem; margin: 1rem 0; overflow-x: auto;
+  }
+  .formula-box .label { color: var(--orange); font-weight: 700; margin-bottom: .4rem; font-size: .95rem; }
+
+  /* Code blocks */
+  pre {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem 1.2rem; overflow-x: auto; font-size: .85rem; line-height: 1.6; margin: .8rem 0;
+  }
+  pre .comment { color: var(--text-dim); }
+  pre .kw { color: var(--purple); }
+  pre .fn { color: var(--cyan); }
+  pre .str { color: var(--green); }
+  pre .num { color: var(--orange); }
+
+  /* Flow diagram */
+  .flow { display: flex; flex-direction: column; align-items: center; gap: 0; margin: 1.5rem 0; }
+  .flow-node {
+    background: var(--surface); border: 2px solid var(--border); border-radius: 10px;
+    padding: .7rem 1.4rem; min-width: 320px; text-align: center; position: relative;
+  }
+  .flow-node.highlight { border-color: var(--accent); box-shadow: 0 0 12px rgba(88,166,255,.15); }
+  .flow-node.green { border-color: var(--green); }
+  .flow-node.orange { border-color: var(--orange); }
+  .flow-node.purple { border-color: var(--purple); }
+  .flow-node.red { border-color: var(--red); }
+  .flow-node.cyan { border-color: var(--cyan); }
+  .flow-node .tag {
+    position: absolute; top: -10px; left: 16px; background: var(--bg);
+    padding: 0 6px; font-size: .75rem; font-weight: 700; border-radius: 3px;
+  }
+  .flow-node .tag.blue { color: var(--accent); }
+  .flow-node .tag.green { color: var(--green); }
+  .flow-node .tag.orange { color: var(--orange); }
+  .flow-node .tag.purple { color: var(--purple); }
+  .flow-node .tag.red { color: var(--red); }
+  .flow-node .tag.cyan { color: var(--cyan); }
+  .flow-arrow { font-size: 1.4rem; color: var(--text-dim); line-height: 1; padding: 2px 0; }
+  .flow-node .desc { font-size: .85rem; color: var(--text-dim); margin-top: .2rem; }
+
+  /* Horizontal layout */
+  .hflow { display: flex; align-items: center; justify-content: center; gap: .6rem; flex-wrap: wrap; margin: 1rem 0; }
+  .hflow .flow-arrow { font-size: 1.2rem; }
+
+  /* Architecture boxes */
+  .arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin: 1.2rem 0; }
+  .arch-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem; text-align: center;
+  }
+  .arch-box .icon { font-size: 2rem; margin-bottom: .4rem; }
+  .arch-box .name { font-weight: 700; color: #fff; }
+  .arch-box .role { font-size: .85rem; color: var(--text-dim); margin-top: .3rem; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .9rem; }
+  th { background: var(--surface2); color: var(--accent); padding: .6rem .8rem; text-align: center; border: 1px solid var(--border); }
+  td { padding: .5rem .8rem; text-align: center; border: 1px solid var(--border); }
+  tr:nth-child(even) { background: var(--surface); }
+
+  /* Tooltip */
+  .tip { background: #1c2333; border: 1px solid var(--orange); border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; }
+  .tip::before { content: "💡 "; }
+
+  /* Section numbering */
+  .sec-num { color: var(--orange); font-weight: 700; margin-right: .4rem; }
+
+  /* Responsive */
+  @media (max-width: 700px) {
+    body { padding: 1rem; }
+    .flow-node { min-width: auto; width: 100%; }
+    h1 { font-size: 1.5rem; }
+  }
+
+  .phase-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+  @media (max-width: 700px) { .phase-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<h1>PPO-RLHF Training in Ray Architecture</h1>
+<p class="subtitle">Search-R1 / verl &mdash; Complete Architecture, Algorithm & Formula Deep Dive</p>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">1</span>Ray Worker Architecture</h2>
+
+<p>Driver 进程（<code>RayPPOTrainer.fit()</code>）通过 RPC 编排四个 <strong>Worker Group</strong>，每个 Worker Group 内部采用数据并行 (DP) + 张量并行 (TP) 分布在多 GPU 上：</p>
+
+<div class="arch-grid">
+  <div class="arch-box" style="border-color:var(--accent)">
+    <div class="icon">🎭</div>
+    <div class="name">Actor / Rollout WG</div>
+    <div class="role">generate_sequences()<br>compute_log_prob()<br>update_actor()</div>
+  </div>
+  <div class="arch-box" style="border-color:var(--green)">
+    <div class="icon">📏</div>
+    <div class="name">Critic WG</div>
+    <div class="role">compute_values()<br>update_critic()</div>
+  </div>
+  <div class="arch-box" style="border-color:var(--purple)">
+    <div class="icon">🔒</div>
+    <div class="name">Reference Policy WG</div>
+    <div class="role">compute_ref_log_prob()<br>(frozen, no update)</div>
+  </div>
+  <div class="arch-box" style="border-color:var(--orange)">
+    <div class="icon">🏆</div>
+    <div class="name">Reward Model WG</div>
+    <div class="role">compute_rm_score()<br>(optional, frozen)</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Driver 进程 (轻量计算)</div>
+  <ul>
+    <li>KL 惩罚计算 &amp; 自适应 KL 系数更新</li>
+    <li>GAE 优势函数估计</li>
+    <li>Advantage 白化 (whitening)</li>
+    <li>跨 DP rank 的 batch 负载均衡</li>
+    <li>Metrics 收集与 Logging</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">2</span>Training Loop: 8-Phase Pipeline</h2>
+
+<div class="flow">
+  <div class="flow-node highlight">
+    <span class="tag blue">Phase ①</span>
+    <strong>数据准备 &amp; 序列生成 (Rollout)</strong>
+    <div class="desc">actor_rollout_wg.generate_sequences(gen_batch) → responses + old_log_probs</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node green">
+    <span class="tag green">Phase ②</span>
+    <strong>old_log_prob 获取</strong>
+    <div class="desc">采样时自然产出 / agent 模式: compute_log_prob()</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node purple">
+    <span class="tag purple">Phase ③</span>
+    <strong>Reference Log-Prob</strong>
+    <div class="desc">ref_policy_wg.compute_ref_log_prob(batch) → ref_log_prob</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node green">
+    <span class="tag green">Phase ④</span>
+    <strong>Value 估计 (Critic)</strong>
+    <div class="desc">critic_wg.compute_values(batch) → values [bs, resp_len]</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node orange">
+    <span class="tag orange">Phase ⑤</span>
+    <strong>Reward 计算</strong>
+    <div class="desc">RM score + rule-based reward_fn → token_level_scores</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node cyan">
+    <span class="tag cyan">Phase ⑥</span>
+    <strong>KL 惩罚 → token_level_rewards</strong>
+    <div class="desc">token_level_rewards = scores - β · KL(π_θ || π_ref) per token</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node" style="border-color:var(--pink)">
+    <span class="tag" style="color:var(--pink)">Phase ⑦</span>
+    <strong>GAE Advantage &amp; Returns</strong>
+    <div class="desc">compute_gae_advantage_return() → advantages, returns [bs, resp_len]</div>
+  </div>
+  <div class="flow-arrow">▼</div>
+  <div class="flow-node red">
+    <span class="tag red">Phase ⑧</span>
+    <strong>参数更新</strong>
+    <div class="desc">critic_wg.update_critic() → actor_rollout_wg.update_actor()</div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">3</span>LLM-PPO 中的 Token-Level MDP</h2>
+
+<div class="card">
+  <p>在 LLM 的 PPO 训练中，<strong>每个生成的 token 都是一个 RL 决策步</strong>：</p>
+  <table>
+    <tr><th>RL 概念</th><th>LLM 对应</th><th>Tensor Shape</th></tr>
+    <tr><td>状态 $s_t$</td><td>prompt + 前 $t$ 个 token 的隐状态</td><td>—</td></tr>
+    <tr><td>动作 $a_t$</td><td>第 $t$ 个生成的 token</td><td><code>responses[:, t]</code></td></tr>
+    <tr><td>策略 $\pi_\theta(a_t|s_t)$</td><td>LLM 在位置 $t$ 的 softmax 概率</td><td><code>log_prob[:, t]</code></td></tr>
+    <tr><td>价值 $V(s_t)$</td><td>Critic 网络在 $t$ 位置的输出</td><td><code>values[:, t]</code></td></tr>
+    <tr><td>奖励 $r_t$</td><td>token_level_rewards（KL惩罚 + 末端奖励）</td><td><code>rewards[:, t]</code></td></tr>
+    <tr><td>优势 $\hat{A}_t$</td><td>GAE 递推计算</td><td><code>advantages[:, t]</code></td></tr>
+  </table>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">4</span>Core Formula Derivation</h2>
+
+<!-- 4.1 KL Penalty -->
+<h3>4.1 KL 惩罚 → Token-Level Rewards</h3>
+
+<div class="formula-box">
+  <div class="label">KL 散度（逐 Token）</div>
+  $$\text{KL}_t = \log \pi_\theta(a_t|s_t) - \log \pi_{\text{ref}}(a_t|s_t)$$
+</div>
+
+<div class="formula-box">
+  <div class="label">Token-Level Rewards</div>
+  $$r_t = r_t^{\text{score}} - \beta \cdot \text{KL}_t$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.4rem">
+    其中 $r_t^{\text{score}}$ 通常只在 EOS 位置有非零值（outcome reward），$\beta$ 是自适应 KL 系数。
+  </p>
+</div>
+
+<div class="card">
+  <div class="card-title">自适应 KL 控制器 (AdaptiveKLController)</div>
+  $$\beta \leftarrow \beta \cdot \left(1 + \text{clip}\left(\frac{\overline{\text{KL}}}{\text{KL}_{\text{target}}} - 1,\ -0.2,\ 0.2\right) \cdot \frac{n_{\text{steps}}}{\text{horizon}}\right)$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">当实际 KL 偏高时增大 β（加强惩罚），偏低时减小 β（放松约束）。</p>
+</div>
+
+<!-- 4.2 GAE -->
+<h3>4.2 GAE (Generalized Advantage Estimation)</h3>
+
+<div class="formula-box">
+  <div class="label">Step 1: TD 残差 (Temporal Difference Error)</div>
+  $$\delta_t = r_t + \gamma \cdot V(s_{t+1}) - V(s_t)$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">
+    $\delta_t$ 衡量：<em>"实际获得的即时奖励 + 未来价值估计"</em> 与 <em>"当前价值估计"</em> 之间的偏差。<br>
+    对于最后一个 token $T$：$V(s_{T+1}) = 0$（序列终止）。
+  </p>
+</div>
+
+<div class="formula-box">
+  <div class="label">Step 2: GAE 递推（核心）</div>
+  $$\hat{A}_T^{\text{GAE}} = \delta_T$$
+  $$\hat{A}_t^{\text{GAE}} = \delta_t + \gamma \lambda \cdot \hat{A}_{t+1}^{\text{GAE}}$$
+</div>
+
+<div class="formula-box">
+  <div class="label">展开形式</div>
+  $$\hat{A}_t^{\text{GAE}(\gamma,\lambda)} = \sum_{l=0}^{T-t} (\gamma\lambda)^l \, \delta_{t+l}$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">
+    $\lambda=0$ 退化为单步 TD：$\hat{A}_t = \delta_t$（低方差、高偏差）<br>
+    $\lambda=1$ 退化为 Monte Carlo：$\hat{A}_t = \sum \gamma^l \delta_{t+l}$（高方差、低偏差）<br>
+    $0 < \lambda < 1$ 在两者间权衡。
+  </p>
+</div>
+
+<div class="formula-box">
+  <div class="label">Step 3: Returns（Critic 训练目标）</div>
+  $$G_t = \hat{A}_t + V(s_t)$$
+</div>
+
+<div class="formula-box">
+  <div class="label">Step 4: Advantage 白化 (Whitening)</div>
+  $$\hat{A}_t^{\text{norm}} = \frac{\hat{A}_t - \mu_{\hat{A}}}{\sqrt{\sigma^2_{\hat{A}} + 10^{-8}}}$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">仅在有效 token（eos_mask=1）上计算均值和方差，使梯度更稳定。</p>
+</div>
+
+<div class="tip">
+  <strong>为什么反向递推？</strong> GAE 将末端的稀疏奖励信号沿时间轴反向传播到每一个 token 位置，实现了精细的<strong>信用分配 (credit assignment)</strong>。越靠前的 token，其 advantage 累积了更多后续 TD 残差的衰减贡献。
+</div>
+
+<!-- 4.3 PPO-Clip -->
+<h3>4.3 PPO-Clip 策略损失</h3>
+
+<div class="formula-box">
+  <div class="label">概率比 (Importance Sampling Ratio)</div>
+  $$r_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{\text{old}}}(a_t|s_t)} = \exp\!\Big(\log\pi_\theta(a_t|s_t) - \log\pi_{\theta_{\text{old}}}(a_t|s_t)\Big)$$
+</div>
+
+<div class="formula-box">
+  <div class="label">PPO-Clip 目标函数（Token-Level）</div>
+  $$L^{\text{CLIP}}(\theta) = -\,\mathbb{E}_t\!\left[\min\!\Big(r_t(\theta)\,\hat{A}_t,\;\; \text{clip}\big(r_t(\theta),\, 1{-}\epsilon,\, 1{+}\epsilon\big)\,\hat{A}_t\Big)\right]$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">
+    $\epsilon$ 通常取 0.2。clip 机制防止策略更新过大。
+  </p>
+</div>
+
+<div class="card">
+  <div class="card-title">Clip 机制图解</div>
+  <table>
+    <tr><th>情况</th><th>$\hat{A}_t > 0$ (好动作)</th><th>$\hat{A}_t < 0$ (差动作)</th></tr>
+    <tr>
+      <td>$r_t < 1{-}\epsilon$</td>
+      <td style="color:var(--green)">不 clip，允许增大概率</td>
+      <td style="color:var(--orange)">clip 生效，阻止过度减小</td>
+    </tr>
+    <tr>
+      <td>$1{-}\epsilon \le r_t \le 1{+}\epsilon$</td>
+      <td colspan="2" style="color:var(--text-dim)">安全区间，正常更新</td>
+    </tr>
+    <tr>
+      <td>$r_t > 1{+}\epsilon$</td>
+      <td style="color:var(--orange)">clip 生效，阻止过度增大</td>
+      <td style="color:var(--green)">不 clip，允许减小概率</td>
+    </tr>
+  </table>
+</div>
+
+<!-- 4.4 Value Loss -->
+<h3>4.4 Critic Value Loss</h3>
+
+<div class="formula-box">
+  <div class="label">Clipped Value Loss</div>
+  $$V_{\text{clip}} = \text{clip}\big(V_\theta(s_t),\; V_{\text{old}}(s_t) - \epsilon_v,\; V_{\text{old}}(s_t) + \epsilon_v\big)$$
+  $$L^{V}(\theta) = \frac{1}{2}\,\mathbb{E}_t\!\left[\max\!\Big(\big(V_\theta(s_t) - G_t\big)^2,\;\big(V_{\text{clip}}(s_t) - G_t\big)^2\Big)\right]$$
+</div>
+
+<!-- 4.5 Entropy -->
+<h3>4.5 Entropy Bonus（可选）</h3>
+
+<div class="formula-box">
+  <div class="label">策略熵</div>
+  $$H(\pi_\theta) = -\sum_{a} \pi_\theta(a|s_t) \log \pi_\theta(a|s_t)$$
+  $$L^{\text{total}} = L^{\text{CLIP}} - c_1 L^V + c_2 H(\pi_\theta)$$
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">5</span>GAE Computation: Code ↔ Formula Mapping</h2>
+
+<pre><span class="comment"># verl/trainer/ppo/core_algos.py: compute_gae_advantage_return()</span>
+
+<span class="kw">with</span> torch.no_grad():
+    lastgaelam = <span class="num">0</span>                          <span class="comment"># A_{T+1} = 0</span>
+    advantages_reversed = []
+    gen_len = token_level_rewards.shape[-<span class="num">1</span>]  <span class="comment"># response_length</span>
+
+    <span class="kw">for</span> t <span class="kw">in</span> <span class="fn">reversed</span>(<span class="fn">range</span>(gen_len)):          <span class="comment"># t = T, T-1, ..., 0</span>
+        nextvalues = values[:, t+<span class="num">1</span>] <span class="kw">if</span> t &lt; gen_len-<span class="num">1</span> <span class="kw">else</span> <span class="num">0.0</span>
+                                                   <span class="comment"># V(s_{t+1}), 终止时为 0</span>
+        delta = token_level_rewards[:, t] + gamma * nextvalues - values[:, t]
+                                                   <span class="comment"># δ_t = r_t + γ·V(s_{t+1}) - V(s_t)</span>
+        lastgaelam = delta + gamma * lam * lastgaelam
+                                                   <span class="comment"># A_t = δ_t + γλ·A_{t+1}</span>
+        advantages_reversed.append(lastgaelam)
+
+    advantages = torch.stack(advantages_reversed[::-<span class="num">1</span>], dim=<span class="num">1</span>)
+                                                   <span class="comment"># 反转回正序 [bs, resp_len]</span>
+    returns = advantages + values                  <span class="comment"># G_t = A_t + V(s_t)</span>
+    advantages = verl_F.<span class="fn">masked_whiten</span>(advantages, eos_mask)
+                                                   <span class="comment"># 白化: (A - μ) / σ</span></pre>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">6</span>Detailed Numerical Example</h2>
+
+<p>假设一条回答生成了 <strong>5 个 token</strong>，超参 $\gamma=1.0$，$\lambda=0.95$：</p>
+
+<h3>6.1 输入数据</h3>
+<table>
+  <tr><th>位置 $t$</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4 (EOS)</th></tr>
+  <tr><td><strong>$r_t$ (rewards)</strong></td><td>-0.01</td><td>-0.02</td><td>-0.01</td><td>-0.01</td><td style="color:var(--green)">+1.00</td></tr>
+  <tr><td><strong>$V(s_t)$ (values)</strong></td><td>0.30</td><td>0.40</td><td>0.50</td><td>0.60</td><td>0.80</td></tr>
+  <tr><td><strong>eos_mask</strong></td><td>1</td><td>1</td><td>1</td><td>1</td><td>1</td></tr>
+</table>
+
+<div class="tip">
+  $r_0 \sim r_3$ 的负值来自 KL 惩罚 $-\beta \cdot \text{KL}_t$，$r_4 = +1.0$ 是答对问题的外部奖励减去该位置的 KL 惩罚。
+</div>
+
+<h3>6.2 Step 1 — 计算 TD 残差 $\delta_t$</h3>
+
+<div class="formula-box">
+  <div class="label">$\delta_t = r_t + \gamma \cdot V(s_{t+1}) - V(s_t)$</div>
+</div>
+
+<table>
+  <tr><th>$t$</th><th>计算过程</th><th>$\delta_t$</th></tr>
+  <tr><td>4</td><td>$1.00 + 1.0 \times 0 - 0.80$</td><td style="color:var(--green)"><strong>+0.20</strong></td></tr>
+  <tr><td>3</td><td>$-0.01 + 1.0 \times 0.80 - 0.60$</td><td style="color:var(--green)"><strong>+0.19</strong></td></tr>
+  <tr><td>2</td><td>$-0.01 + 1.0 \times 0.60 - 0.50$</td><td style="color:var(--green)"><strong>+0.09</strong></td></tr>
+  <tr><td>1</td><td>$-0.02 + 1.0 \times 0.50 - 0.40$</td><td style="color:var(--green)"><strong>+0.08</strong></td></tr>
+  <tr><td>0</td><td>$-0.01 + 1.0 \times 0.40 - 0.30$</td><td style="color:var(--green)"><strong>+0.09</strong></td></tr>
+</table>
+
+<p>所有 $\delta_t > 0$：这条回答<strong>每个位置的"实际收益"都超过了 Critic 的预期</strong>。</p>
+
+<h3>6.3 Step 2 — 反向递推 GAE Advantage</h3>
+
+<div class="formula-box">
+  <div class="label">$\hat{A}_t = \delta_t + \gamma\lambda \cdot \hat{A}_{t+1}$</div>
+</div>
+
+<table>
+  <tr><th>$t$</th><th>计算过程</th><th>$\hat{A}_t$</th></tr>
+  <tr><td>4</td><td>$\delta_4 = 0.20$</td><td><strong>0.200</strong></td></tr>
+  <tr><td>3</td><td>$0.19 + 0.95 \times 0.200 = 0.19 + 0.190$</td><td><strong>0.380</strong></td></tr>
+  <tr><td>2</td><td>$0.09 + 0.95 \times 0.380 = 0.09 + 0.361$</td><td><strong>0.451</strong></td></tr>
+  <tr><td>1</td><td>$0.08 + 0.95 \times 0.451 = 0.08 + 0.428$</td><td><strong>0.508</strong></td></tr>
+  <tr><td>0</td><td>$0.09 + 0.95 \times 0.508 = 0.09 + 0.483$</td><td><strong>0.573</strong></td></tr>
+</table>
+
+<div class="tip">
+  越靠前的 token advantage 越大——这是因为 GAE 将末端的正奖励信号反向传播并累积，体现了<strong>信用分配</strong>：选对开头的 token 对最终正确回答贡献更大。
+</div>
+
+<h3>6.4 Step 3 — Returns (Critic 目标)</h3>
+
+<div class="formula-box">
+  <div class="label">$G_t = \hat{A}_t + V(s_t)$</div>
+</div>
+
+<table>
+  <tr><th>$t$</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+  <tr><td>$G_t$</td><td>0.873</td><td>0.908</td><td>0.951</td><td>0.980</td><td style="color:var(--green)"><strong>1.000</strong></td></tr>
+</table>
+<p>$G_4 = 1.0$ 恰好等于实际获得的奖励（Critic 应该学会预测这个值）。</p>
+
+<h3>6.5 Step 4 — Advantage 白化</h3>
+
+<div class="formula-box">
+  <div class="label">$\hat{A}_t^{\text{norm}} = (\hat{A}_t - \mu) / \sigma$</div>
+  $$\mu = \frac{0.573 + 0.508 + 0.451 + 0.380 + 0.200}{5} = 0.4224$$
+  $$\sigma = \sqrt{\frac{\sum(\hat{A}_t - \mu)^2}{5}} \approx 0.1335$$
+</div>
+
+<table>
+  <tr><th>$t$</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+  <tr><td>$\hat{A}_t^{\text{norm}}$</td>
+    <td style="color:var(--green)"><strong>+1.127</strong></td>
+    <td style="color:var(--green)"><strong>+0.640</strong></td>
+    <td style="color:var(--green)"><strong>+0.214</strong></td>
+    <td style="color:var(--red)"><strong>-0.318</strong></td>
+    <td style="color:var(--red)"><strong>-1.666</strong></td>
+  </tr>
+</table>
+
+<p>白化后有正有负，使 PPO 梯度更新<strong>既鼓励好 token 又抑制相对差 token</strong>，训练更稳定。</p>
+
+<h3>6.6 Step 5 — PPO 策略更新示例</h3>
+
+<p>假设 $\epsilon = 0.2$，对 $t=0$ 这个 token：</p>
+<div class="formula-box">
+  <div class="label">$\hat{A}_0^{\text{norm}} = +1.127 > 0$（好动作）</div>
+  <p>
+    若新策略使 $r_0(\theta) = 1.15$（概率增大了 15%）：<br>
+    &nbsp;&nbsp;$\text{clip}(1.15, 0.8, 1.2) = 1.15$ → 未被 clip<br>
+    &nbsp;&nbsp;$L_0 = -\min(1.15 \times 1.127,\; 1.15 \times 1.127) = -1.296$<br><br>
+    若新策略使 $r_0(\theta) = 1.35$（概率增大了 35%，过激）：<br>
+    &nbsp;&nbsp;$\text{clip}(1.35, 0.8, 1.2) = 1.2$ → 被 clip！<br>
+    &nbsp;&nbsp;$L_0 = -\min(1.35 \times 1.127,\; 1.2 \times 1.127) = -\min(1.521, 1.352) = -1.352$<br>
+    &nbsp;&nbsp;→ 损失被限制，防止策略跳变过大。
+  </p>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">7</span>GRPO Alternative (No Critic)</h2>
+
+<p>当 <code>adv_estimator='grpo'</code> 时，不需要 Critic 网络：</p>
+
+<div class="formula-box">
+  <div class="label">GRPO Outcome Advantage</div>
+  <p>对同一 prompt 的 $n$ 个回答，提取各自的 outcome score $s_i = \sum_t r_t^{(i)}$：</p>
+  $$\hat{A}_i = \frac{s_i - \mu_{\text{group}}}{\sigma_{\text{group}} + \epsilon}$$
+  <p style="color:var(--text-dim);font-size:.85rem;margin-top:.3rem">
+    然后广播到每个 token 位置：$\hat{A}_{i,t} = \hat{A}_i \cdot \text{mask}_t$<br>
+    即同一条回答的所有 token 共享相同的 advantage 值。
+  </p>
+</div>
+
+<table>
+  <tr><th></th><th>GAE</th><th>GRPO</th></tr>
+  <tr><td>需要 Critic</td><td style="color:var(--green)">✓</td><td style="color:var(--red)">✗</td></tr>
+  <tr><td>Advantage 粒度</td><td>Token-level（每个 token 不同）</td><td>Sequence-level（同一回答相同）</td></tr>
+  <tr><td>信用分配</td><td style="color:var(--green)">精细</td><td style="color:var(--orange)">粗粒度</td></tr>
+  <tr><td>计算开销</td><td style="color:var(--orange)">需训练 Critic</td><td style="color:var(--green)">更轻量</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">8</span>End-to-End Data Flow Diagram</h2>
+
+<div class="e2e-flow-wrapper">
+  <!-- Outer frame -->
+  <div class="e2e-outer">
+    <div class="e2e-outer-title">DRIVER PROCESS <span style="color:var(--text-dim)">(fit loop)</span></div>
+
+    <!-- Dataloader -->
+    <div class="e2e-src">
+      <div class="e2e-src-icon">📂</div>
+      <div><strong>Dataloader</strong></div>
+      <div class="e2e-src-desc">batch (prompts)</div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 1 -->
+    <div class="e2e-phase blue">
+      <div class="e2e-phase-badge blue">Phase ①</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">🎭</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">Actor / Rollout WG</div>
+          <div class="e2e-phase-detail">
+            <code>generate_sequences(gen_batch)</code>
+            <span class="e2e-output">→ responses + old_log_probs</span>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU Workers</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 2 -->
+    <div class="e2e-phase blue-dim">
+      <div class="e2e-phase-badge blue">Phase ②</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">📝</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">old_log_prob 获取</div>
+          <div class="e2e-phase-detail">
+            采样时自然产出 / agent 模式: <code>compute_log_prob()</code>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU Workers</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 3 -->
+    <div class="e2e-phase purple">
+      <div class="e2e-phase-badge purple">Phase ③</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">🔒</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">Reference Policy WG</div>
+          <div class="e2e-phase-detail">
+            <code>compute_ref_log_prob(batch)</code>
+            <span class="e2e-output">→ ref_log_prob</span>
+            <span class="e2e-tag frozen">frozen</span>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU Workers</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 4 -->
+    <div class="e2e-phase green">
+      <div class="e2e-phase-badge green">Phase ④</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">📏</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">Critic WG</div>
+          <div class="e2e-phase-detail">
+            <code>compute_values(batch)</code>
+            <span class="e2e-output">→ values <code>[bs, resp_len]</code></span>
+            <span class="e2e-tag value">V(s_t) per token</span>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU Workers</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 5 -->
+    <div class="e2e-phase orange">
+      <div class="e2e-phase-badge orange">Phase ⑤</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">🏆</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">Reward Computation</div>
+          <div class="e2e-phase-detail">
+            RM score + <code>reward_fn(batch)</code>
+            <span class="e2e-output">→ token_level_scores</span>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU + Driver</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Divider: below runs on Driver -->
+    <div class="e2e-divider">
+      <span>▼ Below computed on Driver (lightweight) ▼</span>
+    </div>
+
+    <!-- Phase 6 -->
+    <div class="e2e-phase cyan">
+      <div class="e2e-phase-badge cyan">Phase ⑥</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">⚖️</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">KL Penalty</div>
+          <div class="e2e-phase-formula">
+            <code>token_level_rewards = scores - β × (old_logp - ref_logp)</code>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">Driver</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 7 -->
+    <div class="e2e-phase pink">
+      <div class="e2e-phase-badge pink">Phase ⑦</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">📐</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">GAE Advantage & Returns</div>
+          <div class="e2e-phase-formula-block">
+            <div><code>for t = T → 0:</code></div>
+            <div style="padding-left:1.2rem"><code>δ_t = r_t + γ · V(s<sub>t+1</sub>) - V(s_t)</code></div>
+            <div style="padding-left:1.2rem"><code>A_t = δ_t + γλ · A<sub>t+1</sub></code></div>
+            <div><code>returns = A + V</code></div>
+            <div><code>advantages = whiten(A, mask)</code></div>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">Driver</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Phase 8 -->
+    <div class="e2e-phase red">
+      <div class="e2e-phase-badge red">Phase ⑧</div>
+      <div class="e2e-phase-row">
+        <div class="e2e-phase-icon">🚀</div>
+        <div class="e2e-phase-content">
+          <div class="e2e-phase-title">Parameter Updates</div>
+          <div class="e2e-phase-updates">
+            <div class="e2e-update-item">
+              <span class="e2e-update-label critic">Critic</span>
+              <code>update_critic(batch)</code>
+              <span class="e2e-update-formula">← L = ½(V - G)²</span>
+            </div>
+            <div class="e2e-update-item">
+              <span class="e2e-update-label actor">Actor</span>
+              <code>update_actor(batch)</code>
+              <span class="e2e-update-formula">← L = -min(rA, clip(r)A)</span>
+            </div>
+          </div>
+        </div>
+        <div class="e2e-phase-loc">GPU Workers</div>
+      </div>
+    </div>
+    <div class="e2e-arrow-down"></div>
+
+    <!-- Footer -->
+    <div class="e2e-footer">
+      <div class="e2e-footer-steps">
+        <span class="e2e-footer-step">📊 Log metrics</span>
+        <span class="e2e-footer-sep">→</span>
+        <span class="e2e-footer-step">🔄 Next batch</span>
+        <span class="e2e-footer-sep">→</span>
+        <span class="e2e-footer-step">💾 Save checkpoint</span>
+        <span class="e2e-footer-sep">→</span>
+        <span class="e2e-footer-step">✅ Validate</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .e2e-flow-wrapper { margin: 1.5rem 0; }
+  .e2e-outer {
+    background: var(--surface); border: 2px solid var(--border); border-radius: 16px;
+    padding: 2rem 1.5rem; position: relative;
+  }
+  .e2e-outer-title {
+    text-align: center; font-size: 1.1rem; font-weight: 700; color: #fff;
+    margin-bottom: 1.5rem; letter-spacing: .5px;
+  }
+
+  /* Source node */
+  .e2e-src {
+    display: flex; align-items: center; gap: .8rem; justify-content: center;
+    background: var(--surface2); border: 1px dashed var(--border); border-radius: 10px;
+    padding: .6rem 1.2rem; width: fit-content; margin: 0 auto;
+  }
+  .e2e-src-icon { font-size: 1.4rem; }
+  .e2e-src-desc { color: var(--text-dim); font-size: .85rem; }
+
+  /* Arrow */
+  .e2e-arrow-down {
+    width: 2px; height: 28px; background: var(--border); margin: 0 auto; position: relative;
+  }
+  .e2e-arrow-down::after {
+    content: ''; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent;
+    border-top: 7px solid var(--border);
+  }
+
+  /* Phase card */
+  .e2e-phase {
+    background: var(--surface2); border: 1.5px solid var(--border); border-radius: 12px;
+    padding: 1rem 1.2rem; margin: 0 auto; max-width: 720px; position: relative;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .e2e-phase:hover { transform: translateY(-2px); box-shadow: 0 4px 20px rgba(0,0,0,.3); }
+  .e2e-phase.blue   { border-color: var(--accent); }
+  .e2e-phase.blue-dim { border-color: #3a6da8; }
+  .e2e-phase.purple { border-color: var(--purple); }
+  .e2e-phase.green  { border-color: var(--green); }
+  .e2e-phase.orange { border-color: var(--orange); }
+  .e2e-phase.cyan   { border-color: var(--cyan); }
+  .e2e-phase.pink   { border-color: var(--pink); }
+  .e2e-phase.red    { border-color: var(--red); }
+
+  /* Phase badge */
+  .e2e-phase-badge {
+    position: absolute; top: -10px; left: 14px; font-size: .72rem; font-weight: 700;
+    padding: 1px 8px; border-radius: 4px; background: var(--bg);
+  }
+  .e2e-phase-badge.blue   { color: var(--accent); border: 1px solid var(--accent); }
+  .e2e-phase-badge.purple { color: var(--purple); border: 1px solid var(--purple); }
+  .e2e-phase-badge.green  { color: var(--green);  border: 1px solid var(--green); }
+  .e2e-phase-badge.orange { color: var(--orange); border: 1px solid var(--orange); }
+  .e2e-phase-badge.cyan   { color: var(--cyan);   border: 1px solid var(--cyan); }
+  .e2e-phase-badge.pink   { color: var(--pink);   border: 1px solid var(--pink); }
+  .e2e-phase-badge.red    { color: var(--red);     border: 1px solid var(--red); }
+
+  /* Phase row layout */
+  .e2e-phase-row {
+    display: flex; align-items: flex-start; gap: .8rem;
+  }
+  .e2e-phase-icon { font-size: 1.5rem; flex-shrink: 0; margin-top: 2px; }
+  .e2e-phase-content { flex: 1; }
+  .e2e-phase-title { font-weight: 700; color: #fff; font-size: .95rem; margin-bottom: .3rem; }
+  .e2e-phase-detail { font-size: .85rem; color: var(--text-dim); line-height: 1.6; }
+  .e2e-phase-detail code { font-size: .82rem; }
+  .e2e-phase-formula { font-size: .88rem; color: var(--text); margin-top: .2rem; }
+  .e2e-phase-formula-block {
+    font-size: .85rem; color: var(--text); margin-top: .3rem; line-height: 1.8;
+    background: rgba(0,0,0,.2); border-radius: 6px; padding: .5rem .8rem;
+  }
+  .e2e-phase-formula-block code { color: var(--cyan); background: transparent; padding: 0; }
+  .e2e-phase-loc {
+    flex-shrink: 0; font-size: .7rem; color: var(--text-dim); background: rgba(255,255,255,.05);
+    padding: 2px 8px; border-radius: 4px; align-self: flex-start; margin-top: 4px; white-space: nowrap;
+  }
+  .e2e-output { color: var(--green); font-weight: 600; }
+
+  /* Tags */
+  .e2e-tag { display: inline-block; font-size: .7rem; padding: 1px 6px; border-radius: 3px; margin-left: .4rem; vertical-align: middle; }
+  .e2e-tag.frozen { background: rgba(188,140,255,.15); color: var(--purple); border: 1px solid rgba(188,140,255,.3); }
+  .e2e-tag.value  { background: rgba(63,185,80,.1); color: var(--green); border: 1px solid rgba(63,185,80,.25); }
+
+  /* Updates in Phase 8 */
+  .e2e-phase-updates { display: flex; flex-direction: column; gap: .5rem; margin-top: .3rem; }
+  .e2e-update-item {
+    display: flex; align-items: center; gap: .5rem; font-size: .85rem; flex-wrap: wrap;
+  }
+  .e2e-update-label {
+    font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+  }
+  .e2e-update-label.critic { background: rgba(63,185,80,.15); color: var(--green); }
+  .e2e-update-label.actor  { background: rgba(88,166,255,.15); color: var(--accent); }
+  .e2e-update-formula { color: var(--text-dim); font-size: .82rem; }
+
+  /* Divider */
+  .e2e-divider {
+    text-align: center; margin: .8rem 0; font-size: .75rem; color: var(--text-dim);
+    position: relative;
+  }
+  .e2e-divider span {
+    background: var(--surface); padding: 0 .8rem; position: relative; z-index: 1;
+  }
+  .e2e-divider::before {
+    content: ''; position: absolute; top: 50%; left: 10%; right: 10%; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--border), transparent);
+  }
+
+  /* Footer */
+  .e2e-footer { margin-top: .5rem; text-align: center; }
+  .e2e-footer-steps { display: flex; align-items: center; justify-content: center; gap: .5rem; flex-wrap: wrap; }
+  .e2e-footer-step {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+    padding: .3rem .7rem; font-size: .8rem;
+  }
+  .e2e-footer-sep { color: var(--text-dim); font-size: .9rem; }
+
+  @media (max-width: 600px) {
+    .e2e-phase-row { flex-direction: column; }
+    .e2e-phase-loc { align-self: flex-end; }
+  }
+</style>
+
+<!-- ============================================================ -->
+<h2><span class="sec-num">9</span>Key Hyperparameters</h2>
+
+<table>
+  <tr><th>参数</th><th>符号</th><th>典型值</th><th>作用</th></tr>
+  <tr><td><code>gamma</code></td><td>$\gamma$</td><td>1.0</td><td>折扣因子，LLM 中通常为 1（不折扣）</td></tr>
+  <tr><td><code>lam</code></td><td>$\lambda$</td><td>0.95</td><td>GAE 的 bias-variance 权衡</td></tr>
+  <tr><td><code>cliprange</code></td><td>$\epsilon$</td><td>0.2</td><td>PPO clip 范围</td></tr>
+  <tr><td><code>kl_coef</code></td><td>$\beta$</td><td>0.01~0.1</td><td>KL 惩罚系数（自适应调节）</td></tr>
+  <tr><td><code>rollout.n</code></td><td>$n$</td><td>1~8</td><td>每个 prompt 采样回答数</td></tr>
+  <tr><td><code>critic_warmup</code></td><td>—</td><td>0~5</td><td>前 N 步只更新 Critic 不更新 Actor</td></tr>
+</table>
+
+<div style="text-align:center;color:var(--text-dim);margin-top:3rem;padding:1.5rem;border-top:1px solid var(--border);">
+  <p>Generated from <code>verl/trainer/ppo/ray_trainer.py</code> &amp; <code>verl/trainer/ppo/core_algos.py</code></p>
+  <p>Search-R1 / verl PPO-RLHF Architecture Reference</p>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReTool Multi-Step Tool Calling Architecture</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --accent: #3b82f6;
+            --accent2: #8b5cf6;
+            --accent3: #10b981;
+            --accent4: #f59e0b;
+            --accent5: #ef4444;
+            --text: #e2e8f0;
+            --text-dim: #94a3b8;
+            --text-bright: #f8fafc;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            font-size: 2rem;
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .subtitle {
+            text-align: center;
+            color: var(--text-dim);
+            margin-bottom: 30px;
+            font-size: 0.95rem;
+        }
+
+        /* Tab navigation */
+        .tab-nav {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        .tab-btn {
+            padding: 10px 24px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+        }
+        .tab-btn:hover { border-color: var(--accent); }
+        .tab-btn.active {
+            background: var(--accent);
+            color: #fff;
+            border-color: var(--accent);
+        }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Flow chart styles */
+        .flow-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            position: relative;
+        }
+        .flow-section {
+            margin-bottom: 40px;
+        }
+        .section-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+            margin-bottom: 16px;
+            padding-left: 12px;
+            border-left: 4px solid var(--accent);
+        }
+        .flow-row {
+            display: flex;
+            align-items: stretch;
+            gap: 16px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+        .flow-node {
+            flex: 1;
+            min-width: 200px;
+            max-width: 360px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            position: relative;
+            transition: all 0.2s;
+        }
+        .flow-node:hover {
+            border-color: var(--accent);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(59, 130, 246, 0.15);
+        }
+        .node-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-dim);
+            margin-bottom: 6px;
+        }
+        .node-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-bright);
+            margin-bottom: 8px;
+        }
+        .node-desc {
+            font-size: 0.82rem;
+            color: var(--text-dim);
+            line-height: 1.5;
+        }
+        .node-code {
+            background: #0d1117;
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-family: 'Fira Code', 'Cascadia Code', monospace;
+            font-size: 0.75rem;
+            color: #7dd3fc;
+            margin-top: 8px;
+            overflow-x: auto;
+            white-space: pre;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            margin-right: 4px;
+        }
+        .badge-blue { background: rgba(59,130,246,0.2); color: #60a5fa; }
+        .badge-green { background: rgba(16,185,129,0.2); color: #34d399; }
+        .badge-yellow { background: rgba(245,158,11,0.2); color: #fbbf24; }
+        .badge-red { background: rgba(239,68,68,0.2); color: #f87171; }
+        .badge-purple { background: rgba(139,92,246,0.2); color: #a78bfa; }
+
+        /* Arrow connectors */
+        .arrow-down {
+            display: flex;
+            justify-content: center;
+            margin: 8px 0;
+        }
+        .arrow-down::after {
+            content: '';
+            width: 2px;
+            height: 24px;
+            background: var(--accent);
+            position: relative;
+        }
+        .arrow-down-label {
+            text-align: center;
+            font-size: 0.75rem;
+            color: var(--accent);
+            margin: -4px 0 4px;
+        }
+        .arrow-icon {
+            text-align: center;
+            font-size: 1.4rem;
+            color: var(--accent);
+            margin: 4px 0;
+        }
+
+        /* Decision diamond */
+        .decision-node {
+            background: linear-gradient(135deg, rgba(245,158,11,0.1), rgba(239,68,68,0.1));
+            border-color: var(--accent4);
+        }
+        .decision-node:hover { border-color: var(--accent4); }
+
+        /* Loop indicator */
+        .loop-container {
+            border: 2px dashed var(--accent2);
+            border-radius: 16px;
+            padding: 20px;
+            position: relative;
+            margin: 16px 0;
+        }
+        .loop-label {
+            position: absolute;
+            top: -12px;
+            left: 24px;
+            background: var(--bg);
+            padding: 0 12px;
+            color: var(--accent2);
+            font-weight: 700;
+            font-size: 0.85rem;
+        }
+
+        /* Data sample section */
+        .sample-container {
+            max-width: 1100px;
+            margin: 0 auto;
+        }
+        .sample-block {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+        .sample-header {
+            padding: 12px 16px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .sample-body {
+            padding: 16px;
+        }
+        .sample-body pre {
+            background: #0d1117;
+            border-radius: 8px;
+            padding: 16px;
+            font-family: 'Fira Code', 'Cascadia Code', monospace;
+            font-size: 0.78rem;
+            color: #e2e8f0;
+            overflow-x: auto;
+            line-height: 1.6;
+            white-space: pre;
+        }
+        .sample-body .key { color: #7dd3fc; }
+        .sample-body .str { color: #a5d6a7; }
+        .sample-body .num { color: #f9a825; }
+        .sample-body .bool { color: #ce93d8; }
+        .sample-body .comment { color: #6b7280; font-style: italic; }
+
+        /* Component diagram */
+        .comp-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .comp-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            transition: all 0.2s;
+        }
+        .comp-card:hover {
+            border-color: var(--accent);
+            transform: translateY(-2px);
+        }
+        .comp-icon {
+            font-size: 1.8rem;
+            margin-bottom: 10px;
+        }
+        .comp-name {
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text-bright);
+            margin-bottom: 6px;
+        }
+        .comp-file {
+            font-size: 0.75rem;
+            color: var(--accent);
+            font-family: monospace;
+            margin-bottom: 10px;
+        }
+        .comp-desc {
+            font-size: 0.82rem;
+            color: var(--text-dim);
+            line-height: 1.5;
+        }
+        .comp-funcs {
+            margin-top: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .func-tag {
+            padding: 2px 8px;
+            background: rgba(59,130,246,0.12);
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.72rem;
+            color: #60a5fa;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .flow-row { flex-direction: column; }
+            .flow-node { max-width: 100%; }
+        }
+
+        /* Step indicator */
+        .step-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: #fff;
+            font-size: 0.75rem;
+            font-weight: 700;
+            margin-right: 6px;
+            flex-shrink: 0;
+        }
+        .step-num.green { background: var(--accent3); }
+        .step-num.yellow { background: var(--accent4); }
+        .step-num.red { background: var(--accent5); }
+        .step-num.purple { background: var(--accent2); }
+
+        /* Legend */
+        .legend {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 24px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+        }
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        /* Timeline */
+        .timeline {
+            position: relative;
+            padding-left: 32px;
+        }
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 11px;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: var(--border);
+        }
+        .tl-item {
+            position: relative;
+            margin-bottom: 24px;
+        }
+        .tl-dot {
+            position: absolute;
+            left: -32px;
+            top: 4px;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--accent);
+            border: 3px solid var(--bg);
+            z-index: 1;
+        }
+        .tl-dot.green { background: var(--accent3); }
+        .tl-dot.yellow { background: var(--accent4); }
+        .tl-dot.red { background: var(--accent5); }
+        .tl-dot.purple { background: var(--accent2); }
+        .tl-content {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+        }
+        .tl-title {
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-bright);
+            margin-bottom: 4px;
+        }
+        .tl-desc {
+            font-size: 0.82rem;
+            color: var(--text-dim);
+            line-height: 1.5;
+        }
+        .max-obs { color: #fbbf24; }
+    </style>
+</head>
+<body>
+
+<h1>ReTool: Multi-Step Tool Calling RL Architecture</h1>
+<p class="subtitle">generate_with_retool.py + tool_sandbox.py — 多步工具调用强化学习流程全景</p>
+
+<div class="tab-nav">
+    <button class="tab-btn active" onclick="switchTab('overview')">整体架构</button>
+    <button class="tab-btn" onclick="switchTab('flow')">详细流程图</button>
+    <button class="tab-btn" onclick="switchTab('components')">组件详解</button>
+    <button class="tab-btn" onclick="switchTab('data')">数据样例</button>
+    <button class="tab-btn" onclick="switchTab('timeline')">执行时序</button>
+</div>
+
+<!-- ==================== TAB 1: Overview ==================== -->
+<div id="tab-overview" class="tab-content active">
+<div class="flow-container">
+
+    <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent)"></div> 核心流程</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent3)"></div> 工具执行</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent4)"></div> 决策/分支</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent2)"></div> 奖励/评分</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent5)"></div> 终止条件</div>
+    </div>
+
+    <!-- Phase 1: Initialization -->
+    <div class="flow-section">
+        <div class="section-title">Phase 1: 初始化</div>
+        <div class="flow-row">
+            <div class="flow-node">
+                <div class="node-label"><span class="step-num">1</span> 输入</div>
+                <div class="node-title">Sample 输入</div>
+                <div class="node-desc">包含 <code>prompt</code>(数学题目) 和 <code>label</code>(标准答案)的样本进入 <code>generate()</code> 函数</div>
+            </div>
+            <div class="flow-node">
+                <div class="node-label"><span class="step-num">2</span> 工具注册</div>
+                <div class="node-title">ToolRegistry 加载工具规格</div>
+                <div class="node-desc">从全局 <code>tool_registry</code> 获取工具定义 (code_interpreter)，生成 OpenAI function calling 格式的 tool_specs</div>
+                <div class="node-code">tool_specs = tool_registry.get_tool_specs()</div>
+            </div>
+            <div class="flow-node">
+                <div class="node-label"><span class="step-num">3</span> Prompt 构建</div>
+                <div class="node-title">Jinja2 模板渲染</div>
+                <div class="node-desc">使用 Qwen ChatML 格式 (<code>&lt;|im_start|&gt;</code>/<code>&lt;|im_end|&gt;</code>) 将 system + tools + user 拼接为完整 prompt</div>
+                <div class="node-code">format_conversation_with_tools(
+  prompt=sample.prompt,
+  tools=tool_specs
+)</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="arrow-icon">▼</div>
+
+    <!-- Phase 2: Multi-Turn Generation Loop -->
+    <div class="flow-section">
+        <div class="section-title">Phase 2: 多轮生成循环</div>
+        <div class="loop-container">
+            <div class="loop-label">🔄 for turn in range(max_turns=16)</div>
+
+            <div class="flow-row">
+                <div class="flow-node">
+                    <div class="node-label"><span class="step-num">4</span> 长度检查</div>
+                    <div class="node-title">Context 长度控制</div>
+                    <div class="node-desc">检查 <code>prompt_tokens + response_tokens</code> 是否超过 <code>max_context_length</code> (默认32768)，超过则截断终止</div>
+                </div>
+                <div class="flow-node">
+                    <div class="node-label"><span class="step-num">5</span> LLM 推理</div>
+                    <div class="node-title">SGLang 生成</div>
+                    <div class="node-desc">将当前 <code>prompt_token_ids + response_token_ids</code> 发送到 SGLang 推理引擎，获取 token IDs + log probs</div>
+                    <div class="node-code">POST http://{router}/generate
+{input_ids, sampling_params, return_logprob}</div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node">
+                    <div class="node-label"><span class="step-num">6</span> 响应后处理</div>
+                    <div class="node-title">postprocess_responses()</div>
+                    <div class="node-desc">确保标签完整性：截断到最后一个完整的 <code>&lt;tool_call&gt;</code>、<code>&lt;code&gt;</code>、<code>```python```</code> 或 <code>\boxed{}</code></div>
+                </div>
+                <div class="flow-node decision-node">
+                    <div class="node-label"><span class="step-num yellow">7</span> 动作提取</div>
+                    <div class="node-title">postprocess_predictions()</div>
+                    <div class="node-desc">按优先级提取动作类型：<br>
+                        <span class="badge badge-green">1st</span> Answer: \boxed{...}<br>
+                        <span class="badge badge-blue">2nd</span> &lt;tool_call&gt;{code_interpreter}&lt;/tool_call&gt;<br>
+                        <span class="badge badge-yellow">3rd</span> &lt;code&gt;...&lt;/code&gt;<br>
+                        <span class="badge badge-red">4th</span> ```python...```
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <!-- Execution branch -->
+            <div class="flow-row">
+                <div class="flow-node" style="border-color: var(--accent3);">
+                    <div class="node-label"><span class="step-num green">8a</span> 代码执行</div>
+                    <div class="node-title">action == "code"</div>
+                    <div class="node-desc">在 PythonSandbox 中执行代码（timeout=120s, mem=4GB），结果包裹在 <code>&lt;interpreter&gt;...&lt;/interpreter&gt;</code> 中返回</div>
+                    <div class="node-code">async with SEMAPHORE:
+  result = await tool_registry.execute_tool(
+    "code_interpreter", {"code": code}
+  )</div>
+                </div>
+                <div class="flow-node" style="border-color: var(--accent3);">
+                    <div class="node-label"><span class="step-num green">8b</span> 给出答案</div>
+                    <div class="node-title">action == "answer"</div>
+                    <div class="node-desc">模型输出 <code>Answer: \boxed{...}</code> 格式，标记 <code>done=True</code>，退出循环</div>
+                </div>
+                <div class="flow-node" style="border-color: var(--accent5);">
+                    <div class="node-label"><span class="step-num red">8c</span> 无效动作</div>
+                    <div class="node-title">action == None</div>
+                    <div class="node-desc">返回纠错提示信息，告知模型应使用 <code>&lt;code&gt;</code> 或 <code>\boxed{}</code> 格式</div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node" style="border-color: var(--accent2);">
+                    <div class="node-label"><span class="step-num purple">9</span> PRM 评估 (可选)</div>
+                    <div class="node-title">Process Reward Model 评分</div>
+                    <div class="node-desc">异步调用 PRM 对当前步骤进行质量评判，使用多数投票 (m=3) 产生 +1/-1 分数。PRM 接收 problem + history + action + observation 作为输入</div>
+                </div>
+                <div class="flow-node">
+                    <div class="node-label"><span class="step-num">10</span> Token 拼接</div>
+                    <div class="node-title">观测结果追加</div>
+                    <div class="node-desc">将 observation tokens 追加到 response，设置 <code>loss_mask=0</code>（不参与梯度计算），log_probs 补 0.0</div>
+                    <div class="node-code">response_token_ids += obs_tokens_ids
+loss_masks += [0] * len(obs_tokens_ids)</div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node decision-node">
+                    <div class="node-label"><span class="step-num red">11</span> 终止判断</div>
+                    <div class="node-title">循环退出条件</div>
+                    <div class="node-desc">
+                        <span class="badge badge-red">done</span> 模型给出最终答案<br>
+                        <span class="badge badge-red">length</span> 达到 max_context_length<br>
+                        <span class="badge badge-red">max_tool_calls</span> 工具调用次数 ≥ 16<br>
+                        <span class="badge badge-red">max_turns</span> 循环轮数 ≥ 16<br>
+                        <span class="badge badge-red">abort</span> 推理引擎异常中止
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="arrow-icon">▼</div>
+
+    <!-- Phase 3: Post-processing & Reward -->
+    <div class="flow-section">
+        <div class="section-title">Phase 3: 后处理 & 奖励计算</div>
+        <div class="flow-row">
+            <div class="flow-node">
+                <div class="node-label"><span class="step-num">12</span> Sample 组装</div>
+                <div class="node-title">组装最终 Sample</div>
+                <div class="node-desc">设置 <code>tokens</code>, <code>response_length</code>, <code>response</code>, <code>loss_mask</code>, <code>metadata</code> (含 PRM 分数和 step_wise 信息)</div>
+            </div>
+            <div class="flow-node" style="border-color: var(--accent2);">
+                <div class="node-label"><span class="step-num purple">13</span> 奖励计算</div>
+                <div class="node-title">reward_func()</div>
+                <div class="node-desc">
+                    <span class="badge badge-blue">math_dapo</span> 正确性评分 (-1/+1)<br>
+                    <span class="badge badge-yellow">tool bonus</span> 鼓励使用工具 <code>(turns-2)/2 * 0.1</code><br>
+                    <span class="badge badge-purple">PRM</span> 过程奖励 <code>base + coef * prm_mean</code>
+                </div>
+            </div>
+            <div class="flow-node">
+                <div class="node-label"><span class="step-num">14</span> 输出</div>
+                <div class="node-title">返回带奖励的 Sample</div>
+                <div class="node-desc">Sample 携带完整的 token 序列、loss_mask、log_probs、奖励分数和元数据，送入 RL 训练流水线 (GRPO/PPO)</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+</div>
+
+<!-- ==================== TAB 2: Detailed Flow ==================== -->
+<div id="tab-flow" class="tab-content">
+<div class="flow-container">
+
+    <div class="flow-section">
+        <div class="section-title">generate() 函数完整执行流</div>
+
+        <!-- Init -->
+        <div class="flow-row">
+            <div class="flow-node" style="flex:2; max-width:100%;">
+                <div class="node-title">⚡ 初始化阶段</div>
+                <div class="node-code">state = GenerateState(args)                          # SGLang 状态
+url = f"http://{router_ip}:{router_port}/generate"    # 推理服务地址
+tool_specs = tool_registry.get_tool_specs()            # [{"type":"function","function":{...}}]
+prompt = format_conversation_with_tools(prompt=sample.prompt, tools=tool_specs)
+prompt_tokens_ids = tokenizer(prompt)["input_ids"]     # Tokenize
+response = ""                                          # 累积文本响应
+response_token_ids = []                                # 累积 token IDs
+loss_masks = []                                        # loss mask (1=model, 0=env)
+tool_call_count = 0                                    # 工具调用计数器
+prm_step_scores = []                                   # PRM 各步分数
+step_action_spans = []                                 # 各步 token 区间</div>
+            </div>
+        </div>
+
+        <div class="arrow-icon">▼</div>
+
+        <div class="loop-container">
+            <div class="loop-label">🔄 Main Loop: turn = 0 → max_turns-1</div>
+
+            <div class="flow-row">
+                <div class="flow-node" style="flex:2; max-width:100%;">
+                    <div class="node-title">📐 Context Length Check</div>
+                    <div class="node-code">total_length = len(prompt_tokens_ids) + len(response_token_ids)
+if total_length >= max_context_length:     # default 32768
+    sample.status = TRUNCATED; break
+remaining = max_context_length - total_length
+turn_max_new_tokens = min(sampling_params["max_new_tokens"], remaining)</div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node" style="flex:2; max-width:100%;">
+                    <div class="node-title">🤖 LLM 推理 (SGLang)</div>
+                    <div class="node-code">payload = {
+    "input_ids": prompt_tokens_ids + response_token_ids,
+    "sampling_params": {temperature, top_p, max_new_tokens, stop_token_ids, ...},
+    "return_logprob": True
+}
+output = await post(url, payload)
+# output = {"text": "...", "meta_info": {"output_token_logprobs": [...], "finish_reason": {...}}}</div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node">
+                    <div class="node-title">📝 Token 提取</div>
+                    <div class="node-desc">从 <code>output_token_logprobs</code> 提取 token_ids 和 log_probs，累加到 <code>response_token_ids</code> 和 <code>rollout_log_probs</code></div>
+                </div>
+                <div class="flow-node">
+                    <div class="node-title">✂️ 后处理 & Loss Mask</div>
+                    <div class="node-desc">
+                        <code>postprocess_responses()</code> 截断到最后完整标签<br>
+                        记录 <code>action_token_start/end</code><br>
+                        <code>loss_masks += [1] * len(cur_tokens)</code> (模型生成部分参与训练)
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node decision-node" style="flex:2; max-width:100%;">
+                    <div class="node-title">🔀 execute_predictions(cur_response)</div>
+                    <div class="node-desc" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px;">
+                        <div>
+                            <strong style="color:var(--accent3)">action="code"</strong><br>
+                            PythonSandbox 执行<br>
+                            → <code>&lt;interpreter&gt;\n{result}\n&lt;/interpreter&gt;</code><br>
+                            done = False<br>
+                            tool_call_count += 1
+                        </div>
+                        <div>
+                            <strong style="color:var(--accent)">action="answer"</strong><br>
+                            提取 \boxed{} 内容<br>
+                            → next_obs = ""<br>
+                            done = True
+                        </div>
+                        <div>
+                            <strong style="color:var(--accent5)">action=None</strong><br>
+                            无法解析的格式<br>
+                            → 返回纠错提示<br>
+                            done = False
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node" style="border-color:var(--accent2);">
+                    <div class="node-title">🔍 PRM 异步评估</div>
+                    <div class="node-desc">如果 <code>prm_enable=True</code>，创建异步 Task 调用 PRM:<br>
+                    <code>_judge_step_with_prm(step_index, action, observation, history)</code><br>
+                    PRM 使用 chat_template 构建 judge prompt，发送到独立的 PRM 推理服务</div>
+                </div>
+                <div class="flow-node">
+                    <div class="node-title">📦 拼接 Observation</div>
+                    <div class="node-desc">将环境观测追加到 response：<br>
+                    <code>response += next_obs</code><br>
+                    <code>response_token_ids += obs_tokens_ids</code><br>
+                    <code>loss_masks += [0] * len(obs_tokens_ids)</code><br>
+                    <span style="color:var(--accent5)">⚠ observation tokens 的 loss_mask=0，不参与梯度更新</span></div>
+                </div>
+            </div>
+
+            <div class="arrow-icon">▼</div>
+
+            <div class="flow-row">
+                <div class="flow-node decision-node">
+                    <div class="node-title">❓ 是否继续循环</div>
+                    <div class="node-desc">
+                        <code>if done: break</code><br>
+                        <code>if tool_call_count >= 16: break</code><br>
+                        <code>if finish_reason == "length": break</code><br>
+                        否则 → 下一轮 turn
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="arrow-icon">▼</div>
+
+        <div class="flow-row">
+            <div class="flow-node" style="flex:2; max-width:100%;">
+                <div class="node-title">📊 最终 Sample 组装</div>
+                <div class="node-code">sample.tokens = prompt_tokens_ids + response_token_ids    # 完整 token 序列
+sample.response_length = len(response_token_ids)          # 响应长度
+sample.response = response                                 # 完整文本响应
+sample.loss_mask = loss_masks                              # [1,1,...,0,0,...,1,1,...] 交替模式
+sample.tool_call_count = tool_call_count
+sample.metadata = {
+    "prm": {step_scores, step_mean_score, step_details},  # PRM 结果
+    "step_wise": {steps, step_token_spans, step_scores}    # 步骤级 token 区间
+}</div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<!-- ==================== TAB 3: Components ==================== -->
+<div id="tab-components" class="tab-content">
+<div class="comp-grid">
+    <div class="comp-card">
+        <div class="comp-icon">🤖</div>
+        <div class="comp-name">generate()</div>
+        <div class="comp-file">generate_with_retool.py:429</div>
+        <div class="comp-desc">主生成函数。管理多轮 LLM ↔ Tool 交互循环，追踪 token IDs、loss masks、log probs，异步调度 PRM 评估任务。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">async</span>
+            <span class="func-tag">multi-turn</span>
+            <span class="func-tag">token-tracking</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">📝</div>
+        <div class="comp-name">format_conversation_with_tools()</div>
+        <div class="comp-file">generate_with_retool.py:74</div>
+        <div class="comp-desc">使用 Jinja2 模板将 system prompt + tool definitions + user prompt 渲染为 Qwen ChatML 格式的字符串。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">Jinja2</span>
+            <span class="func-tag">ChatML</span>
+            <span class="func-tag">tool-specs</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">🔍</div>
+        <div class="comp-name">postprocess_predictions()</div>
+        <div class="comp-file">generate_with_retool.py:110</div>
+        <div class="comp-desc">从模型输出文本中提取动作类型和内容。按优先级匹配: \boxed{} → &lt;tool_call&gt; → &lt;code&gt; → ```python```。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">regex</span>
+            <span class="func-tag">action-extraction</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">✂️</div>
+        <div class="comp-name">postprocess_responses()</div>
+        <div class="comp-file">generate_with_retool.py:160</div>
+        <div class="comp-desc">后处理响应文本，确保各类标签 (tool_call, code, python, boxed) 的完整性，截断到最后一个完整标签。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">tag-completion</span>
+            <span class="func-tag">truncation</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">⚡</div>
+        <div class="comp-name">execute_predictions()</div>
+        <div class="comp-file">generate_with_retool.py:396</div>
+        <div class="comp-desc">执行提取的动作：code → PythonSandbox 执行并返回 &lt;interpreter&gt; 包裹的结果; answer → 标记完成; None → 错误提示。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">async</span>
+            <span class="func-tag">sandbox</span>
+            <span class="func-tag">branching</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">🏆</div>
+        <div class="comp-name">reward_func()</div>
+        <div class="comp-file">generate_with_retool.py:661</div>
+        <div class="comp-desc">奖励函数：math_dapo 正确性评分 + 工具使用奖励 + PRM 过程奖励。最终 score = base + prm_coef * prm_mean。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">math_dapo</span>
+            <span class="func-tag">tool-bonus</span>
+            <span class="func-tag">PRM</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">🔒</div>
+        <div class="comp-name">PythonSandbox</div>
+        <div class="comp-file">tool_sandbox.py:93</div>
+        <div class="comp-desc">安全的 Python 代码执行沙箱。使用 subprocess 隔离执行，带有代码安全检查、内存限制 (4GB)、超时控制 (120s)。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">subprocess</span>
+            <span class="func-tag">safety-check</span>
+            <span class="func-tag">resource-limit</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">📦</div>
+        <div class="comp-name">ToolRegistry</div>
+        <div class="comp-file">tool_sandbox.py:300</div>
+        <div class="comp-desc">工具注册表，管理可用工具及其执行。默认注册 code_interpreter，提供 get_tool_specs() 和 execute_tool() 接口。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">registry</span>
+            <span class="func-tag">extensible</span>
+        </div>
+    </div>
+    <div class="comp-card">
+        <div class="comp-icon">🧠</div>
+        <div class="comp-name">PRM (Process Reward Model)</div>
+        <div class="comp-file">generate_with_retool.py:265-393</div>
+        <div class="comp-desc">过程奖励模型。对每个推理步骤进行独立评判，通过 m 次投票 (majority voting) 生成 +1/-1 分数，异步并行评估。</div>
+        <div class="comp-funcs">
+            <span class="func-tag">async</span>
+            <span class="func-tag">majority-vote</span>
+            <span class="func-tag">step-judge</span>
+        </div>
+    </div>
+</div>
+</div>
+
+<!-- ==================== TAB 4: Data Sample ==================== -->
+<div id="tab-data" class="tab-content">
+<div class="sample-container">
+
+    <div class="sample-block">
+        <div class="sample-header">📥 输入 Sample (进入 generate() 前)</div>
+        <div class="sample-body">
+<pre>{
+  <span class="key">"prompt"</span>: <span class="str">"If $x^2 + 3x - 10 = 0$, find the sum of all possible values of $2x + 1$."</span>,
+  <span class="key">"label"</span>: <span class="str">"-5"</span>,
+  <span class="key">"metadata"</span>: <span class="bool">null</span>,
+  <span class="key">"status"</span>: <span class="str">"PENDING"</span>
+}</pre>
+        </div>
+    </div>
+
+    <div class="sample-block">
+        <div class="sample-header">💬 格式化后的 Prompt (Qwen ChatML + Tools)</div>
+        <div class="sample-body">
+<pre><span class="comment">&lt;|im_start|&gt;system</span>
+You are a helpful assistant that can use Python tools to solve mathematical problems.
+When you need to perform calculations, use the code_interpreter tool to execute code and get results.
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within &lt;tools&gt;&lt;/tools&gt; XML tags:
+&lt;tools&gt;
+{"type": "function", "function": {"name": "code_interpreter",
+  "description": "A tool for executing Python code in a safe sandbox environment.",
+  "parameters": {"type": "object",
+    "properties": {"code": {"type": "string", "description": "The Python code to execute"}},
+    "required": ["code"]}}}
+&lt;/tools&gt;
+
+For each function call, return a json object with function name and arguments
+within &lt;tool_call&gt;&lt;/tool_call&gt; XML tags:
+&lt;tool_call&gt;
+{"name": &lt;function-name&gt;, "arguments": &lt;args-json-object&gt;}
+&lt;/tool_call&gt;
+<span class="comment">&lt;|im_end|&gt;</span>
+<span class="comment">&lt;|im_start|&gt;user</span>
+If $x^2 + 3x - 10 = 0$, find the sum of all possible values of $2x + 1$.
+<span class="comment">&lt;|im_end|&gt;</span>
+<span class="comment">&lt;|im_start|&gt;assistant</span></pre>
+        </div>
+    </div>
+
+    <div class="sample-block">
+        <div class="sample-header">🔄 多轮交互过程 (response 逐步累积)</div>
+        <div class="sample-body">
+<pre><span class="comment">────────── Turn 0: LLM 生成 (loss_mask=1) ──────────</span>
+
+I need to solve the equation $x^2 + 3x - 10 = 0$ and find the sum of all possible values of $2x + 1$.
+
+Let me use Python to solve this step by step.
+
+&lt;tool_call&gt;
+{"name": "code_interpreter", "arguments": {"code": "from sympy import symbols, solve\n\nx = symbols('x')\nsolutions = solve(x**2 + 3*x - 10, x)\nprint('Solutions:', solutions)\nresult = sum(2*s + 1 for s in solutions)\nprint('Sum of 2x+1 values:', result)"}}
+&lt;/tool_call&gt;
+
+<span class="comment">────────── Turn 0: Observation 追加 (loss_mask=0) ──────────</span>
+
+&lt;interpreter&gt;
+Output:
+Solutions: [-5, 2]
+Sum of 2x+1 values: -5
+&lt;/interpreter&gt;
+
+<span class="comment">────────── Turn 1: LLM 生成 (loss_mask=1) ──────────</span>
+
+The solutions to $x^2 + 3x - 10 = 0$ are $x = -5$ and $x = 2$.
+
+For $x = -5$: $2(-5) + 1 = -9$
+For $x = 2$: $2(2) + 1 = 5$
+
+Sum: $-9 + 5 = -4$
+
+Wait, let me verify with the code result. The code computed the sum directly as $-5$.
+Actually, the sum of all possible values of $2x+1$ is:
+$(2(-5)+1) + (2(2)+1) = -9 + 5 = -4$.
+
+Hmm, but the code says $-5$. Let me recheck.
+
+&lt;tool_call&gt;
+{"name": "code_interpreter", "arguments": {"code": "solutions = [-5, 2]\nvalues = [2*s + 1 for s in solutions]\nprint('Values of 2x+1:', values)\nprint('Sum:', sum(values))"}}
+&lt;/tool_call&gt;
+
+<span class="comment">────────── Turn 1: Observation 追加 (loss_mask=0) ──────────</span>
+
+&lt;interpreter&gt;
+Output:
+Values of 2x+1: [-9, 5]
+Sum: -4
+&lt;/interpreter&gt;
+
+<span class="comment">────────── Turn 2: LLM 生成 (loss_mask=1, done=True) ──────────</span>
+
+The sum of all possible values of $2x + 1$ is $-9 + 5 = -4$.
+
+Answer: \boxed{-4}</pre>
+        </div>
+    </div>
+
+    <div class="sample-block">
+        <div class="sample-header">📤 输出 Sample (generate() 返回后)</div>
+        <div class="sample-body">
+<pre>{
+  <span class="key">"prompt"</span>: <span class="str">"If $x^2 + 3x - 10 = 0$, find the sum of all possible values of $2x + 1$."</span>,
+  <span class="key">"label"</span>: <span class="str">"-5"</span>,
+  <span class="key">"status"</span>: <span class="str">"COMPLETED"</span>,
+
+  <span class="comment">// 完整 token 序列 = prompt_tokens + response_tokens</span>
+  <span class="key">"tokens"</span>: [<span class="num">151644</span>, <span class="num">8948</span>, ..., <span class="num">88</span>, <span class="num">151645</span>],  <span class="comment">// len = ~2500</span>
+
+  <span class="comment">// 响应部分长度</span>
+  <span class="key">"response_length"</span>: <span class="num">847</span>,
+
+  <span class="comment">// 完整文本响应 (含所有 turn 和 observations)</span>
+  <span class="key">"response"</span>: <span class="str">"I need to solve...&lt;tool_call&gt;...&lt;/tool_call&gt;\n\n&lt;interpreter&gt;...&lt;/interpreter&gt;\n\n...Answer: \\boxed{-4}"</span>,
+
+  <span class="comment">// Loss Mask: 1=模型生成(参与训练), 0=环境观测(不参与训练)</span>
+  <span class="key">"loss_mask"</span>: [
+    <span class="num">1,1,1,...,1</span>,  <span class="comment">// Turn 0: 模型推理 (230 tokens) → loss_mask=1</span>
+    <span class="num">0,0,0,...,0</span>,  <span class="comment">// Turn 0: &lt;interpreter&gt;结果 (45 tokens) → loss_mask=0</span>
+    <span class="num">1,1,1,...,1</span>,  <span class="comment">// Turn 1: 模型推理 (320 tokens) → loss_mask=1</span>
+    <span class="num">0,0,0,...,0</span>,  <span class="comment">// Turn 1: &lt;interpreter&gt;结果 (32 tokens) → loss_mask=0</span>
+    <span class="num">1,1,1,...,1</span>   <span class="comment">// Turn 2: 模型最终回答 (220 tokens) → loss_mask=1</span>
+  ],
+
+  <span class="comment">// Rollout log probabilities (对应每个 response token)</span>
+  <span class="key">"rollout_log_probs"</span>: [
+    <span class="num">-0.23, -1.05, ..., -0.44</span>,  <span class="comment">// Turn 0 模型 token 的真实 log probs</span>
+    <span class="num">0.0, 0.0, ..., 0.0</span>,          <span class="comment">// Turn 0 observation 的 dummy log probs</span>
+    <span class="num">-0.18, -0.92, ..., -0.31</span>,  <span class="comment">// Turn 1 模型 token 的真实 log probs</span>
+    <span class="num">0.0, 0.0, ..., 0.0</span>,          <span class="comment">// Turn 1 observation 的 dummy log probs</span>
+    <span class="num">-0.15, -0.67, ..., -0.28</span>   <span class="comment">// Turn 2 模型 token 的真实 log probs</span>
+  ],
+
+  <span class="key">"tool_call_count"</span>: <span class="num">2</span>,
+
+  <span class="comment">// 元数据</span>
+  <span class="key">"metadata"</span>: {
+    <span class="comment">// PRM 过程奖励模型结果 (prm_enable=True 时存在)</span>
+    <span class="key">"prm"</span>: {
+      <span class="key">"enabled"</span>: <span class="bool">true</span>,
+      <span class="key">"step_scores"</span>: [<span class="num">1.0</span>, <span class="num">0.667</span>, <span class="num">1.0</span>],  <span class="comment">// 每步 PRM 均分</span>
+      <span class="key">"step_mean_score"</span>: <span class="num">0.889</span>,             <span class="comment">// 全步平均</span>
+      <span class="key">"step_details"</span>: [
+        {
+          <span class="key">"step_index"</span>: <span class="num">0</span>,
+          <span class="key">"status"</span>: <span class="str">"ok"</span>,
+          <span class="key">"scores"</span>: [<span class="num">1</span>, <span class="num">1</span>, <span class="num">1</span>],         <span class="comment">// 3次投票原始分</span>
+          <span class="key">"valid_scores"</span>: [<span class="num">1</span>, <span class="num">1</span>, <span class="num">1</span>],
+          <span class="key">"valid_vote_count"</span>: <span class="num">3</span>,
+          <span class="key">"mean_score"</span>: <span class="num">1.0</span>,
+          <span class="key">"votes"</span>: [
+            {<span class="key">"score"</span>: <span class="num">1</span>, <span class="key">"latency_ms"</span>: <span class="num">245</span>, <span class="key">"raw_text"</span>: <span class="str">"...\\boxed{1}"</span>, <span class="key">"ok"</span>: <span class="bool">true</span>},
+            {<span class="key">"score"</span>: <span class="num">1</span>, <span class="key">"latency_ms"</span>: <span class="num">198</span>, <span class="key">"raw_text"</span>: <span class="str">"...\\boxed{1}"</span>, <span class="key">"ok"</span>: <span class="bool">true</span>},
+            {<span class="key">"score"</span>: <span class="num">1</span>, <span class="key">"latency_ms"</span>: <span class="num">221</span>, <span class="key">"raw_text"</span>: <span class="str">"...\\boxed{1}"</span>, <span class="key">"ok"</span>: <span class="bool">true</span>}
+          ]
+        },
+        {
+          <span class="key">"step_index"</span>: <span class="num">1</span>,
+          <span class="key">"status"</span>: <span class="str">"ok"</span>,
+          <span class="key">"scores"</span>: [<span class="num">1</span>, <span class="num">-1</span>, <span class="num">1</span>],
+          <span class="key">"valid_scores"</span>: [<span class="num">1</span>, <span class="num">-1</span>, <span class="num">1</span>],
+          <span class="key">"valid_vote_count"</span>: <span class="num">3</span>,
+          <span class="key">"mean_score"</span>: <span class="num">0.333</span>,
+          <span class="key">"votes"</span>: [<span class="comment">...</span>]
+        },
+        {
+          <span class="key">"step_index"</span>: <span class="num">2</span>,
+          <span class="key">"status"</span>: <span class="str">"ok"</span>,
+          <span class="key">"scores"</span>: [<span class="num">1</span>, <span class="num">1</span>, <span class="num">1</span>],
+          <span class="key">"mean_score"</span>: <span class="num">1.0</span>,
+          <span class="key">"votes"</span>: [<span class="comment">...</span>]
+        }
+      ]
+    },
+
+    <span class="comment">// 步骤级 token 区间信息 (用于 token-level 训练)</span>
+    <span class="key">"step_wise"</span>: {
+      <span class="key">"steps"</span>: [
+        {<span class="key">"step_index"</span>: <span class="num">0</span>, <span class="key">"token_start"</span>: <span class="num">0</span>,   <span class="key">"token_end"</span>: <span class="num">230</span>, <span class="key">"prm_score"</span>: <span class="num">1.0</span>},
+        {<span class="key">"step_index"</span>: <span class="num">1</span>, <span class="key">"token_start"</span>: <span class="num">275</span>, <span class="key">"token_end"</span>: <span class="num">595</span>, <span class="key">"prm_score"</span>: <span class="num">0.333</span>},
+        {<span class="key">"step_index"</span>: <span class="num">2</span>, <span class="key">"token_start"</span>: <span class="num">627</span>, <span class="key">"token_end"</span>: <span class="num">847</span>, <span class="key">"prm_score"</span>: <span class="num">1.0</span>}
+      ],
+      <span class="key">"step_token_spans"</span>: [[<span class="num">0</span>,<span class="num">230</span>], [<span class="num">275</span>,<span class="num">595</span>], [<span class="num">627</span>,<span class="num">847</span>]],
+      <span class="key">"step_scores"</span>: [<span class="num">1.0</span>, <span class="num">0.333</span>, <span class="num">1.0</span>],
+      <span class="key">"outcome_reward"</span>: <span class="num">-1.0</span>,            <span class="comment">// math_dapo 结果奖励 (答案错误: -4 ≠ -5)</span>
+      <span class="key">"step_scores_with_outcome"</span>: [<span class="num">0.0</span>, <span class="num">-0.667</span>, <span class="num">0.0</span>]  <span class="comment">// step_score + outcome_reward</span>
+    }
+  }
+}</pre>
+        </div>
+    </div>
+
+    <div class="sample-block">
+        <div class="sample-header">🏆 reward_func() 返回结果</div>
+        <div class="sample-body">
+<pre>{
+  <span class="comment">// 基础分: math_dapo 正确性评分</span>
+  <span class="key">"score"</span>: <span class="num">-0.111</span>,          <span class="comment">// final = base_score + prm_coef * prm_step_mean</span>
+                                <span class="comment">// = -1.0 + 1.0 * 0.889 = -0.111</span>
+  <span class="key">"base_score"</span>: <span class="num">-1.0</span>,        <span class="comment">// math_dapo: 答案 "-4" ≠ 标准答案 "-5" → -1.0</span>
+  <span class="key">"prm_step_score"</span>: <span class="num">0.889</span>,   <span class="comment">// PRM 全步平均分</span>
+  <span class="key">"pred"</span>: <span class="str">"-4"</span>,              <span class="comment">// 模型预测答案 (从 \boxed{-4} 提取)</span>
+  <span class="key">"prm_example_eval"</span>: <span class="str">"The model correctly identifies...\\boxed{1}"</span>,
+
+  <span class="comment">// 如果答案正确 (假设 label="-4"):</span>
+  <span class="comment">// "score": 1.0 + 1.0 * 0.889 = 1.889</span>
+  <span class="comment">// "base_score": 1.0</span>
+  <span class="comment">// </span>
+  <span class="comment">// 如果答案错误且无工具调用 (num_turns=0):</span>
+  <span class="comment">// tool_call_reward = (0-2)/2 * 0.1 = -0.1</span>
+  <span class="comment">// score = min(-0.6, -1.0 + (-0.1)) = -0.6</span>
+}</pre>
+        </div>
+    </div>
+
+    <div class="sample-block">
+        <div class="sample-header">🔑 Token 序列与 Loss Mask 对齐示意 (关键概念)</div>
+        <div class="sample-body">
+<pre><span class="comment">Token Index:  0    1    2   ...  229  230  231  ...  274  275  276  ...  594  595  ...  846</span>
+<span class="comment">            ├────── Turn 0 模型 ──────┤├── Turn 0 Obs ──┤├───── Turn 1 模型 ─────┤├─ Obs ─┤ ... ┤</span>
+<span class="key">loss_mask</span>:   1    1    1   ...   1    0    0    ...   0    1    1    ...   1    0   ...   1
+<span class="key">log_probs</span>: -0.2 -1.1 -0.5 ... -0.3  0.0  0.0  ...  0.0 -0.4 -0.9  ... -0.2  0.0 ... -0.3
+
+<span class="comment">说明:</span>
+<span class="comment">- loss_mask=1 的 token 是模型自主生成的，参与 RL 策略梯度更新</span>
+<span class="comment">- loss_mask=0 的 token 是环境返回的观测 (tool output)，不参与梯度更新</span>
+<span class="comment">- log_probs=0.0 对应 observation token 的 dummy 值</span>
+<span class="comment">- 这种设计使得 RL 只优化模型的"决策"部分，而不优化环境的"反馈"部分</span></pre>
+        </div>
+    </div>
+</div>
+</div>
+
+<!-- ==================== TAB 5: Timeline ==================== -->
+<div id="tab-timeline" class="tab-content">
+<div class="flow-container">
+    <div class="section-title" style="margin-bottom: 24px;">执行时序：一个 Sample 的完整生命周期</div>
+    <div class="timeline">
+        <div class="tl-item">
+            <div class="tl-dot"></div>
+            <div class="tl-content">
+                <div class="tl-title">1. Sample 初始化</div>
+                <div class="tl-desc">
+                    <code>generate(args, sample, sampling_params)</code> 被调用<br>
+                    • 创建 <code>GenerateState</code>，连接 SGLang 推理服务<br>
+                    • 获取 tool_specs: <code>[{"type":"function","function":{"name":"code_interpreter",...}}]</code><br>
+                    • 渲染 Jinja2 模板生成初始 prompt (ChatML 格式)
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot"></div>
+            <div class="tl-content">
+                <div class="tl-title">2. Turn 0 — LLM 生成第一段推理</div>
+                <div class="tl-desc">
+                    发送 <code>input_ids</code> 到 SGLang，返回 token IDs + log probs<br>
+                    模型输出: 思考过程 + <code>&lt;tool_call&gt;{"name":"code_interpreter","arguments":{"code":"..."}}&lt;/tool_call&gt;</code><br>
+                    <code>postprocess_predictions()</code> 提取 action="code", content="..."
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot green"></div>
+            <div class="tl-content">
+                <div class="tl-title">3. Turn 0 — 工具执行</div>
+                <div class="tl-desc">
+                    <code>execute_predictions()</code> → <code>tool_registry.execute_tool("code_interpreter", ...)</code><br>
+                    PythonSandbox 在子进程中执行代码 (timeout=120s, memory≤4GB)<br>
+                    返回: <code>&lt;interpreter&gt;\nOutput:\nSolutions: [-5, 2]\n&lt;/interpreter&gt;</code><br>
+                    observation tokens 追加到 response，<strong>loss_mask=0</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot purple"></div>
+            <div class="tl-content">
+                <div class="tl-title">4. Turn 0 — PRM 异步评估 (可选)</div>
+                <div class="tl-desc">
+                    创建异步 Task: <code>_judge_step_with_prm(step_index=0, action=cur_response, observation=next_obs)</code><br>
+                    PRM 接收 problem + history + action + observation → 输出 <code>\boxed{1}</code> 或 <code>\boxed{-1}</code><br>
+                    m=3 次并行投票，异步执行不阻塞主循环
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot"></div>
+            <div class="tl-content">
+                <div class="tl-title">5. Turn 1 — LLM 继续推理</div>
+                <div class="tl-desc">
+                    当前 context = prompt + turn0_response + turn0_observation<br>
+                    模型看到工具执行结果，继续推理并可能再次调用工具<br>
+                    <code>tool_call_count</code> 递增
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot green"></div>
+            <div class="tl-content">
+                <div class="tl-title">6. Turn 1 — 工具再次执行</div>
+                <div class="tl-desc">重复步骤 3: 执行代码 → 追加 observation → loss_mask=0</div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot"></div>
+            <div class="tl-content">
+                <div class="tl-title">7. Turn 2 — LLM 给出最终答案</div>
+                <div class="tl-desc">
+                    模型输出: <code>Answer: \boxed{-4}</code><br>
+                    <code>postprocess_predictions()</code> 提取 action="answer"<br>
+                    <code>done = True</code> → 退出循环
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot yellow"></div>
+            <div class="tl-content">
+                <div class="tl-title">8. 等待 PRM 结果</div>
+                <div class="tl-desc">
+                    <code>asyncio.gather()</code> 等待所有 PRM 异步任务完成<br>
+                    收集每步评分: [1.0, 0.333, 1.0]<br>
+                    计算 step_mean_score = 0.889
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot"></div>
+            <div class="tl-content">
+                <div class="tl-title">9. 组装最终 Sample</div>
+                <div class="tl-desc">
+                    设置 tokens, response, loss_mask, rollout_log_probs<br>
+                    填充 metadata.prm 和 metadata.step_wise<br>
+                    状态设为 COMPLETED
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot red"></div>
+            <div class="tl-content">
+                <div class="tl-title">10. 奖励计算 reward_func()</div>
+                <div class="tl-desc">
+                    <strong>math_dapo</strong>: 比较 \boxed{-4} vs label "-5" → base_score = -1.0<br>
+                    <strong>Tool bonus</strong>: 答案错误时 (num_turns=2): (2-2)/2*0.1 = 0.0<br>
+                    <strong>PRM</strong>: final = -1.0 + 1.0 * 0.889 = -0.111<br>
+                    <strong>step_scores_with_outcome</strong>: 每步 prm_score + outcome_reward
+                </div>
+            </div>
+        </div>
+
+        <div class="tl-item">
+            <div class="tl-dot purple"></div>
+            <div class="tl-content">
+                <div class="tl-title">11. 送入 RL 训练</div>
+                <div class="tl-desc">
+                    带有 reward、loss_mask、log_probs 的 Sample 进入 GRPO/PPO 训练<br>
+                    只有 <strong>loss_mask=1</strong> 的 token 参与策略梯度更新<br>
+                    step_wise 信息可用于 token-level 细粒度奖励分配
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+function switchTab(tabId) {
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab-' + tabId).classList.add('active');
+    event.target.classList.add('active');
+}
+</script>
+
+</body>
+</html>

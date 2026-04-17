@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>verl 框架核心架构深度解析</title>
+<style>
+  :root {
+    --bg: #0b0d13; --surface: #141823; --surface2: #1c2130; --surface3: #242a3d;
+    --border: #2a3042; --border-strong: #3a4258;
+    --text: #d7dde5; --text-dim: #8b93a3; --text-faint: #666f80;
+    --accent: #58a6ff; --accent-dim: rgba(88,166,255,.12);
+    --green: #3fb950; --green-dim: rgba(63,185,80,.12);
+    --orange: #e3b341; --orange-dim: rgba(227,179,65,.12);
+    --red: #f85149; --red-dim: rgba(248,81,73,.12);
+    --purple: #bc8cff; --purple-dim: rgba(188,140,255,.12);
+    --cyan: #39d0d8; --cyan-dim: rgba(57,208,216,.12);
+    --pink: #f778ba; --pink-dim: rgba(247,120,186,.12);
+    --yellow: #f0c674;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.75;
+    max-width: 1280px; margin: 0 auto; padding: 2.2rem 2rem 4rem;
+  }
+  .hero { text-align: center; padding: 2.4rem 1rem 1rem; margin-bottom: 2rem; border-bottom: 1px solid var(--border); }
+  .hero h1 {
+    font-size: 2.35rem; font-weight: 700;
+    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; margin-bottom: .6rem;
+  }
+  .hero .subtitle { color: var(--text-dim); font-size: 1rem; margin-bottom: 1rem; }
+  .hero .meta { display: inline-flex; gap: .8rem; flex-wrap: wrap; justify-content: center; font-size: .8rem; color: var(--text-faint); margin-top: .4rem; }
+  .hero .meta span { background: var(--surface); border: 1px solid var(--border); padding: 3px 10px; border-radius: 12px; }
+  .toc { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem 1.4rem; margin-bottom: 2.5rem; }
+  .toc-title { color: var(--accent); font-weight: 700; margin-bottom: .7rem; font-size: 1rem; }
+  .toc ol { list-style: none; counter-reset: toc; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .35rem .9rem; }
+  .toc ol li { counter-increment: toc; font-size: .88rem; padding: 2px 0; }
+  .toc ol li::before { content: counter(toc, decimal) ". "; color: var(--orange); font-weight: 700; margin-right: .3rem; }
+  .toc a { color: var(--text); text-decoration: none; transition: color .15s; }
+  .toc a:hover { color: var(--accent); }
+  h2 { font-size: 1.55rem; color: #fff; margin: 3rem 0 1rem; padding-bottom: .5rem; border-bottom: 2px solid var(--border); position: relative; }
+  h2::before { content: ''; position: absolute; bottom: -2px; left: 0; width: 64px; height: 2px; background: linear-gradient(90deg, var(--accent), var(--purple)); }
+  h2 .n { color: var(--orange); font-weight: 700; margin-right: .5rem; font-size: 1.1rem; }
+  h3 { font-size: 1.18rem; color: var(--cyan); margin: 1.8rem 0 .7rem; font-weight: 600; }
+  h4 { font-size: 1rem; color: var(--yellow); margin: 1.2rem 0 .4rem; }
+  p, li { margin-bottom: .45rem; font-size: .93rem; }
+  ul, ol { padding-left: 1.6rem; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface2); color: var(--pink); padding: 1px 6px; border-radius: 4px; font-size: .85em; font-family: 'SFMono-Regular', Consolas, monospace; }
+  pre { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.2rem; overflow-x: auto; font-size: .83rem; line-height: 1.65; margin: .8rem 0; }
+  pre code { background: transparent; color: var(--text); padding: 0; }
+  .comment { color: var(--text-faint); font-style: italic; }
+  .kw { color: var(--purple); font-weight: 600; }
+  .fn { color: var(--cyan); }
+  .str { color: var(--green); }
+  .num { color: var(--orange); }
+  .type { color: var(--yellow); }
+  .var { color: #e4e7eb; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem 1.4rem; margin: 1rem 0; }
+  .card-title { font-weight: 700; color: var(--green); margin-bottom: .5rem; font-size: 1rem; display: flex; align-items: center; gap: .4rem; }
+  .tip { background: var(--orange-dim); border-left: 3px solid var(--orange); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .tip strong { color: var(--orange); }
+  .tip::before { content: "💡  "; }
+  .warn { background: var(--red-dim); border-left: 3px solid var(--red); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .warn::before { content: "⚠️  "; }
+  .info { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 6px; padding: .7rem 1rem; margin: .9rem 0; font-size: .9rem; }
+  .info::before { content: "ℹ️  "; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .87rem; background: var(--surface); border-radius: 8px; overflow: hidden; }
+  th { background: var(--surface3); color: var(--accent); padding: .6rem .8rem; text-align: left; border: 1px solid var(--border-strong); font-weight: 600; }
+  td { padding: .55rem .8rem; border: 1px solid var(--border); vertical-align: top; }
+  tr:nth-child(even) td { background: var(--surface2); }
+  .stack { margin: 1.5rem 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+  .layer { padding: .9rem 1.2rem; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 140px 1fr; gap: 1rem; align-items: center; }
+  .layer:last-child { border-bottom: none; }
+  .layer-label { font-weight: 700; text-align: center; padding: .5rem; border-radius: 6px; font-size: .82rem; letter-spacing: .3px; }
+  .layer-accent { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent); }
+  .layer-purple { background: var(--purple-dim); color: var(--purple); border: 1px solid var(--purple); }
+  .layer-cyan { background: var(--cyan-dim); color: var(--cyan); border: 1px solid var(--cyan); }
+  .layer-green { background: var(--green-dim); color: var(--green); border: 1px solid var(--green); }
+  .layer-orange { background: var(--orange-dim); color: var(--orange); border: 1px solid var(--orange); }
+  .layer-content .layer-name { font-weight: 700; color: #fff; margin-bottom: .15rem; }
+  .layer-content .layer-desc { color: var(--text-dim); font-size: .86rem; }
+  .layer-content .layer-files { margin-top: .25rem; font-size: .78rem; color: var(--text-faint); }
+  .layer-content .layer-files code { font-size: .78em; margin-right: .3rem; background: rgba(255,255,255,.03); color: var(--yellow); }
+  .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin: 1.2rem 0; }
+  .mod { background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: 1rem 1.2rem; position: relative; }
+  .mod::before { content: ''; position: absolute; top: 0; left: 0; width: 3px; height: 100%; border-radius: 10px 0 0 10px; }
+  .mod.actor::before { background: var(--accent); }
+  .mod.critic::before { background: var(--green); }
+  .mod.ref::before { background: var(--purple); }
+  .mod.rm::before { background: var(--orange); }
+  .mod.driver::before { background: var(--red); }
+  .mod.proto::before { background: var(--cyan); }
+  .mod .mod-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; font-weight: 700; font-size: .98rem; color: #fff; }
+  .mod .mod-icon { font-size: 1.3rem; }
+  .mod .mod-desc { color: var(--text-dim); font-size: .85rem; line-height: 1.6; margin-bottom: .5rem; }
+  .mod .mod-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .mod .mod-tag { font-size: .72rem; padding: 2px 7px; border-radius: 3px; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+  .pipeline { display: flex; flex-direction: column; gap: 0; align-items: stretch; margin: 1.5rem auto; max-width: 940px; }
+  .pipe-node { background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: .8rem 1.2rem; position: relative; display: grid; grid-template-columns: 50px 1fr auto; gap: 1rem; align-items: center; }
+  .pipe-node:hover { border-color: var(--accent); }
+  .pipe-node .pn-num { font-size: 1.5rem; font-weight: 700; text-align: center; color: var(--text-dim); font-family: 'Times New Roman', serif; }
+  .pipe-node .pn-body .pn-title { font-weight: 700; color: #fff; font-size: .96rem; margin-bottom: .1rem; }
+  .pipe-node .pn-body .pn-sub { color: var(--text-dim); font-size: .83rem; }
+  .pipe-node .pn-body .pn-sub code { font-size: .8em; }
+  .pipe-node .pn-meta { text-align: right; font-size: .72rem; color: var(--text-faint); white-space: nowrap; }
+  .pipe-node .pn-meta .loc { display: inline-block; padding: 2px 7px; background: var(--surface2); border-radius: 3px; color: var(--text-dim); border: 1px solid var(--border); }
+  .pipe-node.blue { border-color: var(--accent); } .pipe-node.blue .pn-num { color: var(--accent); }
+  .pipe-node.cyan { border-color: var(--cyan); } .pipe-node.cyan .pn-num { color: var(--cyan); }
+  .pipe-node.purple { border-color: var(--purple); } .pipe-node.purple .pn-num { color: var(--purple); }
+  .pipe-node.green { border-color: var(--green); } .pipe-node.green .pn-num { color: var(--green); }
+  .pipe-node.orange { border-color: var(--orange); } .pipe-node.orange .pn-num { color: var(--orange); }
+  .pipe-node.pink { border-color: var(--pink); } .pipe-node.pink .pn-num { color: var(--pink); }
+  .pipe-node.red { border-color: var(--red); } .pipe-node.red .pn-num { color: var(--red); }
+  .pipe-arrow { width: 2px; height: 22px; background: var(--border); margin: 0 auto; position: relative; }
+  .pipe-arrow::after { content: ''; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--border-strong); }
+  .arch-diagram { background: #0a0d14; border: 1px solid var(--border); border-radius: 12px; padding: 1.6rem 1.2rem; margin: 1.5rem 0; overflow: hidden; }
+  .arch-tier { margin-bottom: 1rem; padding: 1rem; border: 1px dashed var(--border-strong); border-radius: 10px; background: linear-gradient(180deg, rgba(255,255,255,.02), transparent); }
+  .arch-tier:last-child { margin-bottom: 0; }
+  .arch-tier-title { color: var(--yellow); font-weight: 700; font-size: .85rem; margin-bottom: .6rem; letter-spacing: .4px; text-transform: uppercase; }
+  .arch-row { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+  .arch-node { background: var(--surface2); border: 1.5px solid var(--border-strong); border-radius: 8px; padding: .6rem .9rem; text-align: center; min-width: 150px; font-size: .82rem; }
+  .arch-node .an-icon { font-size: 1.2rem; }
+  .arch-node .an-title { font-weight: 700; color: #fff; margin-top: .15rem; }
+  .arch-node .an-sub { font-size: .72rem; color: var(--text-dim); margin-top: .2rem; }
+  .arch-node.blue { border-color: var(--accent); }
+  .arch-node.green { border-color: var(--green); }
+  .arch-node.purple { border-color: var(--purple); }
+  .arch-node.orange { border-color: var(--orange); }
+  .arch-node.cyan { border-color: var(--cyan); }
+  .arch-node.pink { border-color: var(--pink); }
+  .arch-node.yellow { border-color: var(--yellow); }
+  .arch-connector { text-align: center; font-size: 1.3rem; color: var(--text-faint); margin: .3rem 0; line-height: 1; }
+  .dispatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; margin: 1.2rem 0; }
+  .dispatch-card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 8px; padding: .9rem 1.1rem; }
+  .dispatch-card .dc-name { font-family: Consolas, monospace; font-size: .88rem; color: var(--cyan); font-weight: 700; margin-bottom: .4rem; }
+  .dispatch-card .dc-sig { font-size: .77rem; color: var(--text-dim); font-family: Consolas, monospace; margin-bottom: .5rem; padding: .3rem .5rem; background: var(--surface2); border-radius: 4px; }
+  .dispatch-card .dc-use { font-size: .82rem; color: var(--text); line-height: 1.5; }
+  .dispatch-card .dc-use strong { color: var(--yellow); }
+  .hybrid { margin: 1.5rem 0; background: #0a0d14; border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem; }
+  .hybrid-title { text-align: center; font-weight: 700; color: var(--yellow); margin-bottom: 1rem; letter-spacing: .5px; }
+  .hybrid-gpu { background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+  .hybrid-gpu-label { font-weight: 700; color: var(--accent); font-size: .85rem; margin-bottom: .7rem; }
+  .hybrid-engines { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: center; }
+  .hybrid-engine { background: var(--surface2); border: 1.5px solid var(--border); border-radius: 8px; padding: .8rem; text-align: center; }
+  .hybrid-engine.train { border-color: var(--green); }
+  .hybrid-engine.infer { border-color: var(--orange); }
+  .hybrid-engine .he-label { font-weight: 700; font-size: .85rem; margin-bottom: .3rem; }
+  .hybrid-engine.train .he-label { color: var(--green); }
+  .hybrid-engine.infer .he-label { color: var(--orange); }
+  .hybrid-engine .he-name { color: #fff; font-size: .95rem; }
+  .hybrid-engine .he-sub { color: var(--text-dim); font-size: .75rem; margin-top: .15rem; }
+  .hybrid-switch { text-align: center; font-size: .85rem; color: var(--yellow); margin: .5rem 0; padding: .5rem; background: var(--orange-dim); border-radius: 6px; }
+  .hybrid-switch code { font-size: .8em; color: var(--pink); }
+  .seq { margin: 1.5rem 0; background: #0a0d14; border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem 1.2rem; overflow-x: auto; }
+  .seq-header { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; margin-bottom: 1rem; min-width: 720px; }
+  .seq-actor { text-align: center; padding: .5rem .6rem; border-radius: 8px; font-weight: 700; font-size: .82rem; border: 2px solid; }
+  .seq-actor.driver { background: var(--red-dim); color: var(--red); border-color: var(--red); }
+  .seq-actor.actor { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  .seq-actor.critic { background: var(--green-dim); color: var(--green); border-color: var(--green); }
+  .seq-actor.ref { background: var(--purple-dim); color: var(--purple); border-color: var(--purple); }
+  .seq-actor.rm { background: var(--orange-dim); color: var(--orange); border-color: var(--orange); }
+  .seq-step { display: grid; grid-template-columns: 40px 1fr; gap: .8rem; align-items: start; padding: .5rem .2rem; border-bottom: 1px dashed var(--border); min-width: 720px; }
+  .seq-step:last-child { border-bottom: none; }
+  .seq-step .seq-num { text-align: center; font-weight: 700; font-family: 'Courier New', monospace; color: var(--orange); padding: 2px 6px; background: var(--surface2); border-radius: 4px; font-size: .8rem; }
+  .seq-step .seq-body { font-size: .85rem; }
+  .seq-step .seq-call { color: var(--cyan); font-family: Consolas, monospace; font-size: .83rem; }
+  .seq-step .seq-desc { color: var(--text-dim); margin-top: .15rem; font-size: .8rem; }
+  .seq-step .seq-dir { font-size: .75rem; color: var(--yellow); margin-top: .15rem; }
+  .seq-step .seq-dir .arr { color: var(--accent); margin: 0 .3rem; }
+  .kv-list { margin: .7rem 0; }
+  .kv-list .kv { display: grid; grid-template-columns: 180px 1fr; gap: 1rem; padding: .4rem 0; border-bottom: 1px dashed var(--border); }
+  .kv-list .kv:last-child { border-bottom: none; }
+  .kv-list .kv .kv-k { color: var(--yellow); font-family: Consolas, monospace; font-size: .85rem; }
+  .kv-list .kv .kv-v { color: var(--text-dim); font-size: .87rem; }
+  .nav-tree { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.4rem; font-family: 'SFMono-Regular', Consolas, monospace; font-size: .83rem; line-height: 1.75; white-space: pre; overflow-x: auto; }
+  .nav-tree .dir { color: var(--accent); font-weight: 700; }
+  .nav-tree .file { color: var(--text); }
+  .nav-tree .cmt { color: var(--text-faint); font-style: italic; margin-left: .5rem; }
+  .nav-tree .tag { display: inline-block; font-size: .7rem; padding: 1px 5px; margin-left: .4rem; background: var(--surface2); color: var(--orange); border-radius: 3px; border: 1px solid var(--border); }
+
+  /* ----- Module Cards (§3) ----- */
+  .module-cards {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    gap: 1rem; margin: 1.5rem 0;
+  }
+  .mc {
+    background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: 10px; overflow: hidden; position: relative;
+  }
+  .mc::before {
+    content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
+  }
+  .mc.l0::before { background: var(--cyan); }
+  .mc.l1::before { background: var(--accent); }
+  .mc.l2::before { background: var(--purple); }
+  .mc.l3::before { background: var(--pink); }
+  .mc.l4::before { background: var(--green); }
+  .mc.lx::before { background: var(--orange); }
+  .mc-head {
+    display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem;
+    background: linear-gradient(90deg, var(--surface3), transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .mc-head .mc-icon { font-size: 1.15rem; line-height: 1; }
+  .mc-head .mc-layer {
+    font-size: .7rem; font-weight: 700; letter-spacing: .3px;
+    padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+  }
+  .mc.l0 .mc-layer { background: var(--cyan-dim); color: var(--cyan); }
+  .mc.l1 .mc-layer { background: var(--accent-dim); color: var(--accent); }
+  .mc.l2 .mc-layer { background: var(--purple-dim); color: var(--purple); }
+  .mc.l3 .mc-layer { background: var(--pink-dim); color: var(--pink); }
+  .mc.l4 .mc-layer { background: var(--green-dim); color: var(--green); }
+  .mc.lx .mc-layer { background: var(--orange-dim); color: var(--orange); }
+  .mc-head .mc-title { font-weight: 700; color: #fff; font-size: .95rem; }
+  .mc-head .mc-root {
+    margin-left: auto; font-family: Consolas, monospace;
+    color: var(--text-dim); font-size: .78rem;
+  }
+  .mc-body { padding: .2rem .9rem .5rem; }
+  .mc-row {
+    display: grid; grid-template-columns: 1fr auto;
+    gap: 0 .6rem; padding: .5rem .2rem;
+    border-bottom: 1px dashed rgba(255,255,255,.04);
+  }
+  .mc-row:last-child { border-bottom: none; }
+  .mc-row .mc-path {
+    font-family: 'SFMono-Regular', Consolas, monospace; font-size: .83rem;
+    color: var(--text); display: flex; align-items: center; gap: .4rem;
+    min-width: 0; word-break: break-all;
+  }
+  .mc-row .mc-path .pf { color: var(--text-faint); }
+  .mc-row .mc-path .pd { color: var(--accent); font-weight: 600; }
+  .mc-row .mc-path .pn { color: var(--text); }
+  .mc-row.hot .mc-path .pn { color: var(--yellow); font-weight: 600; }
+  .mc-row .mc-badge {
+    font-size: .68rem; font-weight: 700; padding: 2px 7px; border-radius: 3px;
+    white-space: nowrap; align-self: start; letter-spacing: .3px;
+  }
+  .mc-badge.core { background: var(--orange-dim); color: var(--orange); border: 1px solid var(--orange); }
+  .mc-badge.entry { background: var(--green-dim); color: var(--green); border: 1px solid var(--green); }
+  .mc-row .mc-desc {
+    grid-column: 1 / -1; color: var(--text-dim); font-size: .8rem;
+    margin-top: .15rem; padding-left: 1.1rem; line-height: 1.55;
+  }
+  .mc-row .mc-desc code { font-size: .85em; }
+  @media (max-width: 720px) {
+    .module-cards { grid-template-columns: 1fr; }
+  }
+  .footer { text-align: center; margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--border); color: var(--text-faint); font-size: .85rem; }
+  .footer a { color: var(--accent); }
+  @media (max-width: 720px) {
+    body { padding: 1rem; }
+    .hero h1 { font-size: 1.5rem; }
+    .layer { grid-template-columns: 1fr; }
+    .pipe-node { grid-template-columns: 40px 1fr; }
+    .pipe-node .pn-meta { grid-column: 2; text-align: left; margin-top: .3rem; }
+    .seq-header, .seq-step { min-width: 100%; }
+    .hybrid-engines { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<section class="hero">
+  <h1>verl 框架核心架构深度解析</h1>
+  <p class="subtitle">Hybrid Engine · Single Controller · Role-driven 的分布式 RLHF 训练框架</p>
+  <div class="meta">
+    <span>版本：Search-R1 定制分支</span>
+    <span>后端：FSDP / Megatron + vLLM / HF</span>
+    <span>算法：PPO · GRPO</span>
+    <span>编排：Ray</span>
+  </div>
+</section>
+
+<nav class="toc">
+  <div class="toc-title">目录导航</div>
+  <ol>
+    <li><a href="#sec-philosophy">设计哲学与核心理念</a></li>
+    <li><a href="#sec-stack">四层架构模型</a></li>
+    <li><a href="#sec-modules">核心模块目录一览</a></li>
+    <li><a href="#sec-roles">Role × ResourcePool × WorkerGroup 拓扑</a></li>
+    <li><a href="#sec-dataproto">DataProto 统一数据协议</a></li>
+    <li><a href="#sec-register">Register/Dispatch RPC 解耦机制</a></li>
+    <li><a href="#sec-hybrid">Hybrid Engine 与 ShardingManager</a></li>
+    <li><a href="#sec-init-flow">系统启动时序图</a></li>
+    <li><a href="#sec-train-flow">单步训练完整流程图</a></li>
+    <li><a href="#sec-seq">Driver ↔ Worker 交互时序图</a></li>
+    <li><a href="#sec-code-map">关键代码路径导航</a></li>
+    <li><a href="#sec-config">关键配置参数</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ §1 DESIGN PHILOSOPHY ============================================================ -->
+<h2 id="sec-philosophy"><span class="n">1</span>设计哲学与核心理念</h2>
+
+<p>
+  verl (Volcano Engine Reinforcement Learning) 是一个面向大语言模型 RLHF 训练的<strong>分布式训练框架</strong>，
+  其核心目标是<strong>解耦"RL 算法逻辑"与"分布式执行"</strong>，让用户能以"单机脚本"的心智模型编写 PPO/GRPO
+  的编排代码，底层由框架自动完成 GPU 资源分配、多 Worker Group 协同、训练态与推理态的权重切换。
+</p>
+
+<div class="mod-grid">
+  <div class="mod driver">
+    <div class="mod-head"><span class="mod-icon">🎯</span>Single Controller</div>
+    <div class="mod-desc">
+      Driver 进程 (<code>RayPPOTrainer.fit</code>) 以<strong>串行</strong>方式调用各 Worker Group 的远程方法，
+      像编写"单机代码"一样编排分布式训练。轻量级计算（KL、GAE、指标统计）在 Driver 完成。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">ray.get() 同步</span>
+      <span class="mod-tag">编排即代码</span>
+    </div>
+  </div>
+
+  <div class="mod actor">
+    <div class="mod-head"><span class="mod-icon">⚡</span>Hybrid Engine</div>
+    <div class="mod-desc">
+      Actor 的<strong>训练态 (FSDP)</strong> 与 <strong>推理态 (vLLM)</strong> 共享同一份权重，部署在同一组 GPU 上。
+      通过 <code>ShardingManager</code> 上下文实现"训练-生成-训练"的权重热切换，显存利用最大化。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">co-located</span>
+      <span class="mod-tag">weight-sync</span>
+    </div>
+  </div>
+
+  <div class="mod critic">
+    <div class="mod-head"><span class="mod-icon">🧩</span>Role × ResourcePool 解耦</div>
+    <div class="mod-desc">
+      用<strong>枚举 Role</strong>（Actor/Critic/Ref/RM）声明"逻辑角色"，用 <code>ResourcePoolManager</code>
+      声明"物理资源池"。二者通过 <code>mapping</code> 关联，灵活支持 co-locate 或独立部署。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">enum Role</span>
+      <span class="mod-tag">placement group</span>
+    </div>
+  </div>
+
+  <div class="mod proto">
+    <div class="mod-head"><span class="mod-icon">📦</span>DataProto 统一协议</div>
+    <div class="mod-desc">
+      所有 Driver ↔ Worker 之间传递的数据统一封装为 <code>DataProto</code>
+      （TensorDict + numpy dict + meta），自动支持 chunk/concat/union/pad。
+      任何函数的入参与出参都是 <code>DataProto</code>，类型统一。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">TensorDict</span>
+      <span class="mod-tag">pickle-friendly</span>
+    </div>
+  </div>
+
+  <div class="mod ref">
+    <div class="mod-head"><span class="mod-icon">🎛️</span>Register / Dispatch 解耦</div>
+    <div class="mod-desc">
+      Worker 方法通过 <code>@register(dispatch_mode=Dispatch.XXX)</code> 声明调用模式。
+      Driver 调用同名方法时，框架根据 mode 自动完成 <strong>args 切片 → 远程广播 → 结果聚合</strong>，
+      让 Worker 代码看起来像普通类方法。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">decorator</span>
+      <span class="mod-tag">magic attr</span>
+    </div>
+  </div>
+
+  <div class="mod rm">
+    <div class="mod-head"><span class="mod-icon">🧷</span>后端可插拔</div>
+    <div class="mod-desc">
+      训练后端抽象为 <strong>FSDP / Megatron</strong>；推理后端抽象为 <strong>vLLM / HF</strong>；
+      通过 <code>config.actor.strategy</code> 切换 Worker 实现，同一份训练脚本适配所有组合。
+    </div>
+    <div class="mod-tags">
+      <span class="mod-tag">fsdp_workers.py</span>
+      <span class="mod-tag">megatron_workers.py</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ §2 FOUR-LAYER STACK ============================================================ -->
+<h2 id="sec-stack"><span class="n">2</span>四层架构模型</h2>
+
+<p>
+  verl 的代码从上至下可明确划分为四个层次，每一层只依赖下一层，职责清晰：
+</p>
+
+<div class="stack">
+  <div class="layer">
+    <div class="layer-label layer-accent">Layer 1<br>编排层</div>
+    <div class="layer-content">
+      <div class="layer-name">Trainer / Driver</div>
+      <div class="layer-desc">算法编排主体。定义 PPO/GRPO 的主循环、Advantage 计算、指标聚合、Checkpoint 调度。</div>
+      <div class="layer-files">
+        <code>verl/trainer/main_ppo.py</code>
+        <code>verl/trainer/ppo/ray_trainer.py</code>
+        <code>verl/trainer/ppo/core_algos.py</code>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer">
+    <div class="layer-label layer-purple">Layer 2<br>调度层</div>
+    <div class="layer-content">
+      <div class="layer-name">Single-Controller 抽象</div>
+      <div class="layer-desc">把"多进程/多 GPU"抽象成可调用对象。定义 Worker / WorkerGroup / Dispatch 协议，屏蔽 Ray/TorchRPC 差异。</div>
+      <div class="layer-files">
+        <code>verl/single_controller/base/worker.py</code>
+        <code>worker_group.py</code>
+        <code>decorator.py</code>
+        <code>verl/single_controller/ray/base.py</code>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer">
+    <div class="layer-label layer-cyan">Layer 3<br>角色层</div>
+    <div class="layer-content">
+      <div class="layer-name">Workers (Role-specific)</div>
+      <div class="layer-desc">每个 Role 对应一个 Worker 子类，实现 <code>init_model / compute_log_prob / update_actor / generate_sequences</code> 等远程方法，方法用 <code>@register</code> 标注分发模式。</div>
+      <div class="layer-files">
+        <code>verl/workers/fsdp_workers.py</code>
+        <code>megatron_workers.py</code>
+        <code>verl/workers/actor/</code>
+        <code>critic/</code>
+        <code>rollout/</code>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer">
+    <div class="layer-label layer-green">Layer 4<br>后端层</div>
+    <div class="layer-content">
+      <div class="layer-name">Training / Inference Backends</div>
+      <div class="layer-desc">真实计算后端：FSDP 做训练、vLLM 做高速采样、ShardingManager 管理二者之间的权重同步与显存切换。</div>
+      <div class="layer-files">
+        <code>verl/workers/actor/dp_actor.py</code>
+        <code>verl/workers/rollout/vllm_rollout/</code>
+        <code>verl/workers/sharding_manager/</code>
+        <code>verl/third_party/vllm/</code>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer">
+    <div class="layer-label layer-orange">横向</div>
+    <div class="layer-content">
+      <div class="layer-name">Protocol / Utils / Models</div>
+      <div class="layer-desc">横切关注点：数据协议、FSDP 工具、FLOPs 计数、序列长度均衡、Ulysses 序列并行、模型注册表等。</div>
+      <div class="layer-files">
+        <code>verl/protocol.py</code>
+        <code>verl/utils/</code>
+        <code>verl/models/</code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ §3 MODULE DIRECTORY ============================================================ -->
+<h2 id="sec-modules"><span class="n">3</span>核心模块目录一览</h2>
+
+<p>
+  按<strong>架构分层</strong>组织的源码地图。左侧彩色条纹表示所属 Layer；<span class="mc-badge core" style="display:inline-block">核心</span> 徽章表示本文档重点剖析的文件，<span class="mc-badge entry" style="display:inline-block">入口</span> 徽章表示命令行入口点。
+</p>
+
+<div class="module-cards">
+
+  <!-- ============ 顶层 ============ -->
+  <div class="mc l0">
+    <div class="mc-head">
+      <span class="mc-icon">📦</span>
+      <span class="mc-layer">TOP</span>
+      <span class="mc-title">顶层入口</span>
+      <span class="mc-root">verl/</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">__init__.py</span></span>
+        <div class="mc-desc">对外 <code>export DataProto</code>，便于 <code>from verl import DataProto</code>。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pn">protocol.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>DataProto</code> 数据协议：所有跨进程 RPC 的统一容器。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Layer 1: Trainer ============ -->
+  <div class="mc l1">
+    <div class="mc-head">
+      <span class="mc-icon">🎯</span>
+      <span class="mc-layer">LAYER 1</span>
+      <span class="mc-title">编排层 · Trainer</span>
+      <span class="mc-root">verl/trainer/</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pn">main_ppo.py</span></span>
+        <span class="mc-badge entry">入口</span>
+        <div class="mc-desc">程序入口：Hydra 加载 YAML + Ray 初始化 + 调 <code>RayPPOTrainer</code>。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">config/</span><span class="pn">ppo_trainer.yaml</span></span>
+        <div class="mc-desc">默认超参（资源/并行/算法/批次/KL 等）。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">ppo/</span><span class="pn">ray_trainer.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>RayPPOTrainer.fit()</code> 主训练循环，编排所有 Worker Group。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">ppo/</span><span class="pn">core_algos.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc">GAE / PPO-clip / KL penalty / GRPO 等纯函数算法。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">fsdp_sft_trainer.py</span></span>
+        <div class="mc-desc">独立的 SFT 训练器（非 RL 路径）。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">main_generation.py</span></span>
+        <div class="mc-desc">纯推理入口，用于评估/数据生成。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Layer 2: single_controller ============ -->
+  <div class="mc l2">
+    <div class="mc-head">
+      <span class="mc-icon">🎛️</span>
+      <span class="mc-layer">LAYER 2</span>
+      <span class="mc-title">调度层 · Single-Controller</span>
+      <span class="mc-root">verl/single_controller/</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">base/</span><span class="pn">worker.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>Worker</code> 基类 + <code>WorkerHelper</code>（rank/world_size 等环境）。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">base/</span><span class="pn">worker_group.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>WorkerGroup</code> 抽象：绑定 worker 方法、管理 ObjectRef。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">base/</span><span class="pn">decorator.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>@register</code> 装饰器 + <code>Dispatch</code> 枚举 + 12 种分发/聚合函数。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">ray/</span><span class="pn">base.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>RayWorkerGroup</code>、<code>create_colocated_worker_cls</code>、<code>func_generator</code>。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">ray/</span><span class="pn">megatron.py</span></span>
+        <div class="mc-desc"><code>NVMegatronRayWorkerGroup</code>：Megatron 特化的分发策略。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Layer 3: Workers ============ -->
+  <div class="mc l3">
+    <div class="mc-head">
+      <span class="mc-icon">⚙️</span>
+      <span class="mc-layer">LAYER 3</span>
+      <span class="mc-title">角色层 · Workers</span>
+      <span class="mc-root">verl/workers/</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pn">fsdp_workers.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>ActorRolloutRefWorker</code> / <code>CriticWorker</code> / <code>RewardModelWorker</code>（FSDP）。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">megatron_workers.py</span></span>
+        <div class="mc-desc">同上三个 Worker 的 Megatron 后端实现。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">actor/</span><span class="pn">base.py</span></span>
+        <div class="mc-desc"><code>BasePPOActor</code> 接口：<code>update_policy</code> / <code>compute_log_prob</code>。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">actor/</span><span class="pn">dp_actor.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>DataParallelPPOActor</code>：PPO 更新与 log-prob 的 FSDP 具体实现。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">actor/</span><span class="pn">megatron_actor.py</span></span>
+        <div class="mc-desc">上述算法的 Megatron TP/PP 版本。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">critic/</span> <span class="pf">…</span></span>
+        <div class="mc-desc">Value 网络训练：<code>compute_values</code> / <code>update_critic</code>。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">rollout/</span><span class="pn">base.py</span> · <span class="pn">hf_rollout.py</span></span>
+        <div class="mc-desc"><code>BaseRollout</code> 抽象 + HuggingFace 原生 <code>generate</code>。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">rollout/vllm_rollout/</span><span class="pn">vllm_rollout.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>vLLMRollout</code>：高速采样实现，支持动态权重同步。</div>
+      </div>
+      <div class="mc-row hot">
+        <span class="mc-path"><span class="pd">sharding_manager/</span><span class="pn">fsdp_vllm.py</span></span>
+        <span class="mc-badge core">核心</span>
+        <div class="mc-desc"><code>FSDPVLLMShardingManager</code>：训练态 ↔ 推理态权重热切换（<code>__enter__</code>/<code>__exit__</code>）。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">sharding_manager/</span><span class="pn">megatron_vllm.py</span></span>
+        <div class="mc-desc">Megatron ↔ vLLM 之间的权重同步。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">sharding_manager/</span><span class="pn">fsdp_ulysses.py</span></span>
+        <div class="mc-desc">Ulysses 序列并行下的 <code>all_gather</code> 与切片管理。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">reward_model/</span> <span class="pf">…</span></span>
+        <div class="mc-desc">基于神经网络的奖励模型实现。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Layer 4: Backends ============ -->
+  <div class="mc l4">
+    <div class="mc-head">
+      <span class="mc-icon">🔧</span>
+      <span class="mc-layer">LAYER 4</span>
+      <span class="mc-title">后端集成</span>
+      <span class="mc-root">verl/third_party · verl/models</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">third_party/vllm/</span> <span class="pf">…</span></span>
+        <div class="mc-desc">定制版 vLLM：支持训练中动态 <code>sync_model_weights</code> 与 <code>offload</code>。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">models/</span> <span class="pf">…</span></span>
+        <div class="mc-desc">Transformer monkey-patch 注册表（Flash-Attn / Rope 扩展等）。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Utils (cross-cutting) ============ -->
+  <div class="mc lx">
+    <div class="mc-head">
+      <span class="mc-icon">🧰</span>
+      <span class="mc-layer">UTILS</span>
+      <span class="mc-title">横向工具 · 通用组件</span>
+      <span class="mc-root">verl/utils/</span>
+    </div>
+    <div class="mc-body">
+      <div class="mc-row">
+        <span class="mc-path"><span class="pd">dataset/</span><span class="pn">rl_dataset.py</span></span>
+        <div class="mc-desc"><code>RLHFDataset</code> + <code>collate_fn</code>：prompt 预处理与 batching。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">seqlen_balancing.py</span></span>
+        <div class="mc-desc">跨 DP rank 的序列长度均衡（Karmarkar–Karp 分组）。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">ulysses.py</span></span>
+        <div class="mc-desc">Ulysses 序列并行 <code>all_gather</code> 原语。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">fsdp_utils.py</span></span>
+        <div class="mc-desc">FSDP offload / wrap policy / full state_dict 导出。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">torch_functional.py</span></span>
+        <div class="mc-desc"><code>masked_mean</code> / <code>masked_whiten</code> / <code>logprobs_from_logits</code>。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">tracking.py</span></span>
+        <div class="mc-desc">Wandb / SwanLab / TensorBoard 统一 logger 适配。</div>
+      </div>
+      <div class="mc-row">
+        <span class="mc-path"><span class="pn">flops_counter.py</span></span>
+        <div class="mc-desc">MFU 估算：根据模型配置推算理论 FLOPs。</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============================================================ §4 ROLE x POOL x WG TOPOLOGY ============================================================ -->
+<h2 id="sec-roles"><span class="n">4</span>Role × ResourcePool × WorkerGroup 拓扑</h2>
+
+<p>
+  verl 的资源分配模型有三个独立的抽象：
+  <strong class="type" style="color:var(--yellow)">Role</strong>（逻辑角色） → <strong class="type" style="color:var(--yellow)">ResourcePool</strong>（物理资源池） → <strong class="type" style="color:var(--yellow)">WorkerGroup</strong>（Ray Actor 集合）。
+  它们通过 <code>ResourcePoolManager.mapping</code> 字典关联，支持灵活的部署组合。
+</p>
+
+<div class="arch-diagram">
+
+  <div class="arch-tier">
+    <div class="arch-tier-title">① Logical Roles · 逻辑角色 (enum)</div>
+    <div class="arch-row">
+      <div class="arch-node blue">
+        <div class="an-icon">🎭</div>
+        <div class="an-title">Role.ActorRollout</div>
+        <div class="an-sub">采样 + 训练<br>(hybrid)</div>
+      </div>
+      <div class="arch-node green">
+        <div class="an-icon">📏</div>
+        <div class="an-title">Role.Critic</div>
+        <div class="an-sub">Value 网络</div>
+      </div>
+      <div class="arch-node purple">
+        <div class="an-icon">🔒</div>
+        <div class="an-title">Role.RefPolicy</div>
+        <div class="an-sub">KL 参考策略</div>
+      </div>
+      <div class="arch-node orange">
+        <div class="an-icon">🏆</div>
+        <div class="an-title">Role.RewardModel</div>
+        <div class="an-sub">(可选)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arch-connector">↓  <code style="font-size:.75rem">mapping: {Role → pool_id}</code>  ↓</div>
+
+  <div class="arch-tier">
+    <div class="arch-tier-title">② Resource Pool · 物理资源池</div>
+    <div class="arch-row">
+      <div class="arch-node yellow">
+        <div class="an-icon">🖥️</div>
+        <div class="an-title">'global_pool'</div>
+        <div class="an-sub">process_on_nodes<br>= [n_gpus_per_node] × nnodes</div>
+      </div>
+    </div>
+    <div style="text-align:center; font-size:.78rem; color:var(--text-dim); margin-top:.5rem;">
+      Search-R1 默认把 4 个 Role 都映射到同一个 <code>global_pool</code>，实现 4-in-1 co-located 部署
+    </div>
+  </div>
+
+  <div class="arch-connector">↓  <code style="font-size:.75rem">ResourcePool.get_placement_groups()</code>  ↓</div>
+
+  <div class="arch-tier">
+    <div class="arch-tier-title">③ Ray PlacementGroup · 每节点一个 PG，每 bundle 一块 GPU</div>
+    <div class="arch-row">
+      <div class="arch-node cyan">
+        <div class="an-icon">📦</div>
+        <div class="an-title">PG[0] node 0</div>
+        <div class="an-sub">bundle 0..7<br>(8 GPUs)</div>
+      </div>
+      <div class="arch-node cyan">
+        <div class="an-icon">📦</div>
+        <div class="an-title">PG[1] node 1</div>
+        <div class="an-sub">bundle 0..7</div>
+      </div>
+      <div class="arch-node cyan">
+        <div class="an-icon">📦</div>
+        <div class="an-title">… PG[n]</div>
+        <div class="an-sub">STRICT_PACK<br>bin_pack</div>
+      </div>
+    </div

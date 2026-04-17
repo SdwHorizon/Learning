@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenRLHF · PPO 训练核心架构与流程</title>
+
+<!-- Mermaid for diagrams -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+
+<!-- MathJax for formulas -->
+<script>
+  window.MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']]
+    },
+    svg: { fontCache: 'global' }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+<style>
+  :root {
+    --bg: #0b1021;
+    --bg-2: #10162e;
+    --bg-3: #151c38;
+    --fg: #e6edf7;
+    --fg-dim: #9fb0cc;
+    --accent: #7c9cff;
+    --accent-2: #5dd5c4;
+    --accent-3: #ffb86b;
+    --accent-4: #ff79c6;
+    --danger: #ff6b6b;
+    --border: #253057;
+    --code-bg: #0e1430;
+    --shadow: 0 6px 18px rgba(0,0,0,.35);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif; line-height: 1.65; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: "JetBrains Mono", "Fira Code", Consolas, Menlo, monospace; }
+
+  header.top {
+    background: linear-gradient(135deg, #1a2448 0%, #0b1021 100%);
+    padding: 48px 32px 56px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  header.top::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(1200px 400px at 80% -50%, rgba(124,156,255,.25), transparent 60%),
+                radial-gradient(800px 300px at 10% 120%, rgba(93,213,196,.18), transparent 60%);
+    pointer-events: none;
+  }
+  header.top h1 {
+    margin: 0 0 8px;
+    font-size: 2.2rem;
+    letter-spacing: .5px;
+  }
+  header.top .sub { color: var(--fg-dim); font-size: 1.05rem; }
+  header.top .tags { margin-top: 16px; }
+  header.top .tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgba(255,255,255,.04);
+    font-size: .82rem;
+    margin-right: 8px;
+    color: var(--fg-dim);
+  }
+
+  .layout { display: grid; grid-template-columns: 260px 1fr; max-width: 1400px; margin: 0 auto; }
+  nav.toc {
+    position: sticky; top: 0;
+    align-self: start;
+    padding: 24px 16px;
+    border-right: 1px solid var(--border);
+    height: 100vh; overflow: auto;
+    background: var(--bg);
+  }
+  nav.toc h3 { margin: 0 0 12px; font-size: .9rem; color: var(--fg-dim); letter-spacing: 1px; text-transform: uppercase; }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; }
+  nav.toc li { margin: 4px 0; }
+  nav.toc a {
+    display: block;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--fg-dim);
+    font-size: .92rem;
+  }
+  nav.toc a:hover, nav.toc a.active { background: var(--bg-3); color: var(--fg); text-decoration: none; }
+
+  main { padding: 24px 32px 96px; min-width: 0; }
+  section { margin: 40px 0; scroll-margin-top: 16px; }
+  section h2 {
+    font-size: 1.5rem;
+    margin: 0 0 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  section h2 .num {
+    display: inline-block;
+    color: var(--accent);
+    font-weight: 700;
+    margin-right: 8px;
+  }
+  section h3 { margin: 24px 0 8px; font-size: 1.15rem; color: var(--accent-2); }
+  section h4 { margin: 18px 0 6px; font-size: 1rem; color: var(--accent-3); }
+
+  p { color: var(--fg); }
+  ul, ol { padding-left: 22px; }
+  li { margin: 4px 0; }
+
+  .card {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+    margin: 16px 0;
+  }
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    margin: 16px 0;
+  }
+  .card.tight { padding: 14px 16px; }
+  .card h4 { margin-top: 0; }
+  .card p { margin: 6px 0; color: var(--fg-dim); font-size: .95rem; }
+  .card .role {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .5px;
+  }
+  .role.actor { background: rgba(124,156,255,.18); color: var(--accent); }
+  .role.critic { background: rgba(93,213,196,.18); color: var(--accent-2); }
+  .role.reward { background: rgba(255,184,107,.18); color: var(--accent-3); }
+  .role.ref { background: rgba(255,121,198,.18); color: var(--accent-4); }
+  .role.rollout { background: rgba(255,107,107,.18); color: var(--danger); }
+  .role.orch { background: rgba(200,200,255,.15); color: #c9d2f5; }
+
+  .diagram {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+  }
+
+  pre.code {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    overflow: auto;
+    font-size: .88rem;
+    color: #d6e2ff;
+  }
+  code.inline {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    color: #d6e2ff;
+    font-size: .88em;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    margin: 12px 0;
+  }
+  thead th {
+    background: var(--bg-3);
+    text-align: left;
+    padding: 10px 12px;
+    font-size: .9rem;
+    color: var(--fg-dim);
+    letter-spacing: .4px;
+    border-bottom: 1px solid var(--border);
+  }
+  tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: .92rem;
+    vertical-align: top;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody code { font-size: .85em; }
+
+  .formula {
+    background: var(--bg-3);
+    border-left: 3px solid var(--accent);
+    padding: 10px 16px;
+    border-radius: 8px;
+    margin: 10px 0;
+    overflow-x: auto;
+  }
+  .formula .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 6px;
+    background: rgba(124,156,255,.18);
+    color: var(--accent);
+    font-size: .72rem;
+    margin-right: 8px;
+    font-weight: 600;
+  }
+  .callout {
+    background: linear-gradient(135deg, rgba(93,213,196,.1), rgba(124,156,255,.1));
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent-2);
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin: 14px 0;
+  }
+  .callout.warn { border-left-color: var(--accent-3); background: linear-gradient(135deg, rgba(255,184,107,.08), rgba(255,107,107,.08)); }
+
+  .legend {
+    display: flex; gap: 14px; flex-wrap: wrap;
+    padding: 8px 0 16px;
+    color: var(--fg-dim);
+    font-size: .86rem;
+  }
+  .legend .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  }
+
+  /* Mermaid overrides to match theme */
+  .mermaid { background: transparent !important; }
+
+  footer { padding: 24px 32px 40px; color: var(--fg-dim); text-align: center; font-size: .85rem; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>OpenRLHF · PPO 训练核心架构与流程</h1>
+  <div class="sub">基于 <code>openrlhf/trainer/ppo_trainer.py</code> 的端到端解析 —— 架构 · 数据流 · 计算公式</div>
+  <div class="tags">
+    <span class="tag">Ray Single Controller</span>
+    <span class="tag">vLLM Rollout</span>
+    <span class="tag">DeepSpeed ZeRO</span>
+    <span class="tag">PPO · GRPO · RLOO · REINFORCE++ · GSPO</span>
+    <span class="tag">GAE · KL Control · Dual Clip</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <h3>目录</h3>
+    <ol>
+      <li><a href="#overview">一、整体架构总览</a></li>
+      <li><a href="#components">二、核心组件与角色</a></li>
+      <li><a href="#lifecycle">三、进程启动与资源编排</a></li>
+      <li><a href="#train-loop">四、训练主循环（fit）</a></li>
+      <li><a href="#train-step">五、单步训练 train_step</a></li>
+      <li><a href="#experience">六、经验构建 make_experience</a></li>
+      <li><a href="#advantage">七、奖励整形与优势估计</a></li>
+      <li><a href="#ppo-loss">八、Actor / Critic 损失公式</a></li>
+      <li><a href="#kl-sync">九、KL 控制 + 权重同步到 vLLM</a></li>
+      <li><a href="#timing">十、单步时间线 & 性能剖析</a></li>
+      <li><a href="#async">十一、同步 vs. 异步模式</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+  <!-- ===================== 1. OVERVIEW ===================== -->
+  <section id="overview">
+    <h2><span class="num">1.</span>整体架构总览</h2>
+
+    <p>OpenRLHF 采用 <b>Single Controller + Multiple Ray ActorGroups</b> 的分布式架构：
+      一个中心 <code>PPOTrainer</code>（<code>@ray.remote</code>）统一调度 <b>4 类模型组 + 1 套 vLLM 推理引擎</b>，
+      数据以 <code>Experience</code> dataclass 贯穿始终。</p>
+
+    <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+    classDef orch fill:#1f2a55,stroke:#7c9cff,color:#e6edf7,stroke-width:2px
+    classDef actor fill:#1b2a4a,stroke:#7c9cff,color:#e6edf7
+    classDef critic fill:#17352f,stroke:#5dd5c4,color:#e6edf7
+    classDef reward fill:#3a2a18,stroke:#ffb86b,color:#e6edf7
+    classDef ref fill:#34182c,stroke:#ff79c6,color:#e6edf7
+    classDef rollout fill:#3a1a1a,stroke:#ff6b6b,color:#e6edf7
+    classDef util fill:#111a36,stroke:#253057,color:#9fb0cc
+
+    subgraph CTRL["控制层 (Single Controller)"]
+      PPO["PPOTrainer (@ray.remote)<br/>Single Controller"]:::orch
+      EM["RemoteExperienceMaker<br/>调度 4 类模型 forward"]:::orch
+      SG["SamplesGenerator<br/>负载均衡派发 prompt"]:::orch
+      KL["KL Controller<br/>Fixed / Adaptive"]:::orch
+    end
+
+    subgraph DATA["数据层"]
+      DS["PromptDataset<br/>+ blending_datasets"]:::util
+      DL["prompts_dataloader<br/>eval_dataloader"]:::util
+      RB["NaiveReplayBuffer<br/>每 rank 本地"]:::util
+    end
+
+    subgraph GEN["Rollout / 生成集群"]
+      V1["vLLM Engine 1<br/>TP=N"]:::rollout
+      V2["vLLM Engine 2<br/>TP=N"]:::rollout
+      VN["vLLM Engine K"]:::rollout
+    end
+
+    subgraph TRAIN["训练集群 (DeepSpeed ZeRO + Ring / TP)"]
+      A["Actor (PolicyModelActor)<br/>策略 π_θ + optimizer"]:::actor
+      C["Critic (CriticModelActor)<br/>V_φ(s) + optimizer (可选)"]:::critic
+      R["Reward Model (RewardModelActor)<br/>r(x,y) 或 remote_rm_url"]:::reward
+      RF["Reference (ReferenceModelActor)<br/>π_ref 固定 (可选)"]:::ref
+    end
+
+    PPO --> SG
+    PPO --> EM
+    PPO --> KL
+
+    DS --> DL --> SG
+    SG -->|"prompts + sampling_params"| V1
+    SG --> V2
+    SG --> VN
+    V1 -.->|"responses + logprobs"| SG
+    V2 -.-> SG
+    VN -.-> SG
+
+    SG -->|"rollout_samples (List of Experience)"| EM
+
+    EM -->|"forward sequences"| A
+    EM -->|"forward sequences"| C
+    EM -->|"forward sequences"| R
+    EM -->|"forward sequences"| RF
+
+    A -.->|"action_log_probs"| EM
+    C -.->|"values"| EM
+    R -.->|"rewards"| EM
+    RF -.->|"base_log_probs"| EM
+
+    EM -->|"experiences + advantages"| RB
+    RB --> A
+    RB --> C
+
+    A -->|"NCCL / CUDA IPC broadcast"| V1
+    A --> V2
+    A --> VN
+</pre>
+    </div>
+
+    <div class="callout">
+      <b>设计要点：</b>
+      <ul>
+        <li><b>Rollout 与训练解耦</b>：vLLM 专门负责高吞吐 generation，训练侧用 DeepSpeed 做反向；两者通过 NCCL/CUDA-IPC 的权重广播桥接。</li>
+        <li><b>单控制器 + 多 Actor 组</b>：<code>PPOTrainer</code> 本身是 Ray Actor，它 <code>.remote()</code> 调用每个模型组的方法，按批次/异步方式编排。</li>
+        <li><b>统一数据抽象 <code>Experience</code></b>：一个 dataclass 承载 trajectory（sequences/masks）、policy（log-probs）、value（V/G/A/KL）、outcome（reward/length/truncated）四大类字段。</li>
+        <li><b>支持 4 类算法家族</b>：<code>advantage_estimator ∈ {gae, reinforce, rloo, reinforce_baseline, group_norm (GRPO), dr_grpo}</code>，以及 <code>policy_loss_type ∈ {ppo, gspo}</code>。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== 2. COMPONENTS ===================== -->
+  <section id="components">
+    <h2><span class="num">2.</span>核心组件与角色</h2>
+
+    <div class="card-grid">
+      <div class="card">
+        <span class="role orch">Orchestrator</span>
+        <h4>PPOTrainer / BasePPOTrainer</h4>
+        <p><code>ppo_trainer.py:147-586</code></p>
+        <p>单控制器，持有 4 个 <code>RayActorGroup</code> + vLLM 引擎；实现 <code>fit()</code> 主循环与 <code>train_step()</code> 单步更新。</p>
+      </div>
+      <div class="card">
+        <span class="role orch">Orchestrator</span>
+        <h4>RemoteExperienceMaker</h4>
+        <p><code>ppo_utils/experience_maker.py</code></p>
+        <p>把 rollout samples 送入 Actor / Critic / Reward / Reference 四个模型 forward，收集结果并计算 KL / 优势 / 回报。</p>
+      </div>
+      <div class="card">
+        <span class="role orch">Orchestrator</span>
+        <h4>SamplesGenerator</h4>
+        <p><code>ppo_utils/samples_generator.py</code></p>
+        <p>从 dataloader 取 prompts，按 vLLM 引擎当前 pending 数做最小堆负载均衡派发，收集 <code>Experience</code>；支持 dynamic filtering。</p>
+      </div>
+
+      <div class="card">
+        <span class="role actor">Policy</span>
+        <h4>PolicyModelActor (Actor)</h4>
+        <p><code>trainer/ray/ppo_actor.py:PolicyModelActor</code></p>
+        <p>策略网络 $\pi_\theta$，包裹 <code>ActorPPOTrainer</code>，拥有 optimizer、scheduler、replay buffer；还负责把权重广播到 vLLM。</p>
+      </div>
+      <div class="card">
+        <span class="role critic">Value</span>
+        <h4>CriticModelActor (Critic)</h4>
+        <p><code>trainer/ray/ppo_critic.py:CriticModelActor</code></p>
+        <p>价值网络 $V_\phi(s)$，PPO / REINFORCE-style 下可选；GRPO/RLOO/REINFORCE++ 通常不启用（<code>critic_pretrain=None</code>）。</p>
+      </div>
+      <div class="card">
+        <span class="role reward">Reward</span>
+        <h4>RewardModelActor</h4>
+        <p><code>trainer/ray/launcher.py:RewardModelActor</code></p>
+        <p>给完整 response 打分 $r(x,y)$。也可以改用 <code>remote_rm_url</code> 或 rule-based（奖励在 vLLM 侧由 <code>agent_func</code> 打）。</p>
+      </div>
+      <div class="card">
+        <span class="role ref">Reference</span>
+        <h4>ReferenceModelActor</h4>
+        <p><code>trainer/ray/launcher.py:ReferenceModelActor</code></p>
+        <p>冻结的 SFT 模型 $\pi_\text{ref}$，用来计算 KL 正则项；<code>init_kl_coef=0</code> 时不创建。</p>
+      </div>
+
+      <div class="card">
+        <span class="role rollout">Rollout</span>
+        <h4>vLLM Engines</h4>
+        <p><code>trainer/ray/vllm_engine.py</code></p>
+        <p>K 个 LLM Ray Actor，TP 切分；支持 sleep/wake、weight-only wake（weight 广播阶段不唤醒 KV-cache，降低峰值显存）。</p>
+      </div>
+
+      <div class="card">
+        <span class="role orch">Util</span>
+        <h4>KL Controller</h4>
+        <p><code>ppo_utils/kl_controller.py</code></p>
+        <p><code>FixedKLController</code>（常数 $\beta$）或 <code>AdaptiveKLController</code>（按 target 反馈调整 $\beta$）。</p>
+      </div>
+      <div class="card">
+        <span class="role orch">Util</span>
+        <h4>NaiveReplayBuffer</h4>
+        <p><code>ppo_utils/replay_buffer.py</code></p>
+        <p>按 micro-batch 切分 experiences 供本地 DataLoader 消费；支持 dynamic batch（按 token 数均衡）。</p>
+      </div>
+      <div class="card">
+        <span class="role orch">Util</span>
+        <h4>balance_experiences</h4>
+        <p><code>ppo_utils/experience.py:270</code></p>
+        <p>把长序列和短序列交叉重排到 DP ranks，避免某些 rank 长期跑长样本拖慢整步。</p>
+      </div>
+      <div class="card">
+        <span class="role orch">Util</span>
+        <h4>length_penalty</h4>
+        <p><code>ppo_utils/length_penalty.py</code></p>
+        <p>支持 DAPO overlong shaping、ProRL stop-properly 等长度惩罚，直接改写 <code>rewards</code>。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 3. LIFECYCLE ===================== -->
+  <section id="lifecycle">
+    <h2><span class="num">3.</span>进程启动与资源编排</h2>
+
+    <p>入口 <code>cli/train_ppo_ray.py::train()</code> 的顺序如下：</p>
+
+    <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant CLI as cli/train_ppo_ray.py
+    participant Ray as Ray Cluster
+    participant PG as PlacementGroup
+    participant VE as vLLM Engines
+    participant AG as Actor Group
+    participant CG as Critic Group
+    participant RG as Reward Group
+    participant FG as Reference Group
+    participant T as PPOTrainer (remote)
+
+    CLI->>Ray: ray.init(runtime_env)
+    CLI->>PG: create placement_group(PACK) colocate_actor_ref?
+    CLI->>VE: create_vllm_engines(K, TP, ...) 可选 sleep 模式启动
+    CLI->>AG: RayActorGroup(PolicyModelActor) 内部按 world_size 创建 DeepSpeed worker
+    CLI->>FG: RayActorGroup(ReferenceModelActor) init_kl_coef>0 才创建
+    CLI->>CG: RayActorGroup(CriticModelActor) critic_pretrain 非空才创建
+    CLI->>RG: RayActorGroup(RewardModelActor) 非 remote_rm_url 时
+    CLI->>T: PPOTrainer.remote(pretrain, strategy, AG, CG, RG, FG, VE, **gen_kwargs)
+    T-->>CLI: max_steps = get_max_steps.remote()
+    CLI->>AG: async_init_model_from_pretrained(..., max_steps, VE)
+    CLI->>FG: async_init_model_from_pretrained(...)
+    CLI->>RG: async_init_model_from_pretrained(...)
+    CLI->>CG: async_init_model_from_pretrained(..., max_steps)
+    CLI->>T: fit.remote() 阻塞直到训练完成
+    T-->>CLI: done
+    CLI->>AG: async_save_model()
+</pre>
+    </div>
+
+    <div class="callout warn">
+      <b>Colocate 策略：</b>
+      <ul>
+        <li><code>--colocate_actor_ref</code>：actor 和 reference 共享同一 PlacementGroup，共用 GPU（每 actor 0.2 GPU）。</li>
+        <li><code>--colocate_critic_reward</code>：critic 和 reward 共享 PlacementGroup。</li>
+        <li><code>--colocate_all_models</code>：四个模型 + vLLM 全部共享，在 <code>deepspeed_enable_sleep</code>/<code>vllm_enable_sleep</code> 下通过 offload/onload 轮流使用显存。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== 4. TRAIN LOOP ===================== -->
+  <section id="train-loop">
+    <h2><span class="num">4.</span>训练主循环 <code>PPOTrainer.fit()</code></h2>
+
+    <div class="diagram">
+<pre class="mermaid">
+flowchart TD
+    classDef io fill:#0f1a3a,stroke:#7c9cff,color:#e6edf7
+    classDef compute fill:#1a2e4a,stroke:#5dd5c4,color:#e6edf7
+    classDef sync fill:#3a2a18,stroke:#ffb86b,color:#e6edf7
+    classDef ck fill:#34182c,stroke:#ff79c6,color:#e6edf7
+
+    Start(["fit(global_step=0)"]):::io
+    Init["init_checkpoint_states() 读取 _actor 检查点: episode / global_step / dataloader state"]:::io
+    Resume{resuming?}
+    Bcast["broadcast_to_vllm() + prompts_dataloader.load_state_dict(...)"]:::sync
+    EpLoop["for episode in [start_episode, num_episodes)"]:::compute
+    Gen["samples_generator.generate_samples(**gen_kwargs) 返回 rollout_samples, filter_pass_rate, prompts_consumed, is_exhausted"]:::io
+    Exh{is_exhausted?}
+    Step["train_step(rollout_samples, global_step) -> status, global_step+1"]:::compute
+    LogSave["save_logs_and_checkpoints(global_step, status, client_states)"]:::ck
+    EvalQ{global_step % eval_steps == 0?}
+    Eval["evaluate(global_step, eval_temperature, eval_n_samples_per_prompt) -> pass@k, response_length, truncated_rate"]:::compute
+    Best["save_best_checkpoint(eval_logs, ...) 自动检测 eval_*_pass1 指标"]:::ck
+    End(["关闭 wandb / tensorboard"]):::io
+
+    Start --> Init --> Resume
+    Resume -- yes --> Bcast --> EpLoop
+    Resume -- no --> EpLoop
+    EpLoop --> Gen --> Exh
+    Exh -- yes --> EpLoop
+    Exh -- no --> Step --> LogSave --> EvalQ
+    EvalQ -- yes --> Eval --> Best --> EpLoop
+    EvalQ -- no --> EpLoop
+    EpLoop --> End
+</pre>
+    </div>
+
+    <h3>关键循环常量</h3>
+    <table>
+      <thead><tr><th>名称</th><th>含义</th><th>计算</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>rollout_batch_size</code></td>
+          <td>一次 PPO 更新使用的 prompt 数</td>
+          <td>由用户指定</td>
+        </tr>
+        <tr>
+          <td><code>n_samples_per_prompt</code> ($G$)</td>
+          <td>每个 prompt 采样多少条 response（GRPO 组）</td>
+          <td>由用户指定</td>
+        </tr>
+        <tr>
+          <td><code>train_batch_size</code></td>
+          <td>一次 optimizer.step() 看到的 token/样本规模</td>
+          <td>由用户指定</td>
+        </tr>
+        <tr>
+          <td><code>max_steps</code></td>
+          <td>总更新步数</td>
+          <td>$\dfrac{|\mathcal D| \cdot G}{B_\text{train}} \cdot \text{num\_episodes} \cdot \text{max\_epochs}$</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===================== 5. TRAIN STEP ===================== -->
+  <section id="train-step">
+    <h2><span class="num">5.</span>单步训练 <code>train_step</code></h2>
+
+    <p>一次 <code>train_step</code> 把 rollout 样本转换为可训练的 experience，推送到模型组，做 PPO 更新，最后把新权重广播到 vLLM。</p>
+
+    <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant T as PPOTrainer
+    participant EM as ExperienceMaker
+    participant A as Actor Group
+    participant C as Critic Group
+    participant R as Reward Group
+    participant F as Ref Group
+    participant V as vLLM
+    participant KL as KL Controller
+
+    T->>EM: make_experience_batch(rollout_samples)
+    EM->>EM: split_rollout_samples 按 dynamic batch / micro_rollout_batch 切成 effective DP 块
+    par forward 四个模型
+        EM->>A: forward(sequences, masks) -> log π_θ
+        EM->>F: forward(sequences, masks) -> log π_ref
+        EM->>C: forward(sequences, masks) -> V(s)
+        EM->>R: forward(sequences, masks) -> r(x,y)
+    end
+    EM->>EM: compute_approx_kl(log π_θ, log π_ref, k1/k2/k3)
+    EM->>EM: apply_length_penalties
+    EM->>EM: 组内 baseline 整形 (RLOO / GRPO / reinforce_baseline)
+    EM->>EM: compute_reward = -β·KL_t + r_last 稀疏奖励注入到末 token
+    EM->>EM: GAE / 累计回报 -> advantages, returns
+    EM->>EM: 跨样本 advantage 归一化 (gae / reinforce / reinforce_baseline)
+    EM-->>T: experiences (含 advantages, returns)
+
+    T->>T: _compute_rollout_stats (pre-DB)
+    opt use_dynamic_batch
+        T->>T: balance_experiences 交错长短序列
+    end
+    par 推送经验
+        T->>A: append(experiences)
+        T->>C: append(experiences)
+    end
+
+    T->>T: ppo_train(global_step)
+    opt deepspeed_enable_sleep
+        T->>C: reload_states -> fit -> offload_states
+        T->>A: reload_states -> fit(kl_ctl=β) -> offload_states
+    end
+    opt 非 sleep
+        par 并行 fit
+            T->>C: async fit()
+            T->>A: async fit(kl_ctl=β)
+        end
+    end
+
+    T->>V: broadcast_to_vllm() wake weights -> NCCL/IPC 广播 -> 保持 weights-only
+    T->>KL: update(kl=status kl, n_steps) 仅对 AdaptiveKLController 生效
+    T-->>T: status 含 policy_loss, critic_loss, kl, clip_ratio, reward, return, grad_norm, lr, timing
+</pre>
+    </div>
+
+    <h3>train_step 源码骨架（截取 <code>ppo_trainer.py:210-262</code>）</h3>
+<pre class="code">def train_step(self, rollout_samples, global_step):
+    experiences = self.experience_maker.make_experience_batch(rollout_samples)
+    rollout_stats = self._compute_rollout_stats(experiences)           # 动态 batch 之前的"真"统计
+
+    if self.args.use_dynamic_batch:
+        experiences = balance_experiences(experiences, self.args)      # 长短交错均衡 DP
+
+    refs = self.actor_model_group.async_run_method_batch("append", experience=experiences)
+    if self.critic_model_group is not None:
+        refs.extend(self.critic_model_group.async_run_method_batch("append", experience=experiences))
+    ray.get(refs)
+
+    status = self.ppo_train(global_step)                               # 跑 actor/critic 的 PPO 更新
+    if self.vllm_engines is not None:
+        self.broadcast_to_vllm()                                       # 权重回灌 vLLM
+    if "kl" in status:
+        self.kl_ctl.update(status["kl"], args.rollout_batch_size * args.n_samples_per_prompt)
+    return status, global_step + 1</pre>
+  </section>
+
+  <!-- ===================== 6. EXPERIENCE ===================== -->
+  <section id="experience">
+    <h2><span class="num">6.</span>经验构建 <code>make_experience</code></h2>
+
+    <p><code>RemoteExperienceMaker.make_experience</code> 对 <b>同一批 sequences</b> 同时跑四类模型的前向，然后合并成每个样本的 <code>Experience</code>：</p>
+
+    <div class="card">
+      <h4>数据张量结构（来自 <code>ppo_utils/experience.py:Experience</code>）</h4>
+      <div class="card-grid">
+        <div class="card tight">
+          <b>Trajectory (B,T)</b>
+          <p><code>sequences</code> · <code>attention_mask</code> · <code>action_mask</code></p>
+        </div>
+        <div class="card tight">
+          <b>Policy (B,A)</b>
+          <p><code>action_log_probs</code> $=\log\pi_\theta$<br>
+             <code>base_action_log_probs</code> $=\log\pi_\text{ref}$<br>
+             <code>rollout_log_probs</code> $=\log\pi_\text{old}$ (vLLM 采样时记录)</p>
+        </div>
+        <div class="card tight">
+          <b>Value (B,A)</b>
+          <p><code>values</code> $V$ · <code>returns</code> $G$ · <code>advantages</code> $\hat A$ · <code>kl</code> $D_\text{KL}$</p>
+        </div>
+        <div class="card tight">
+          <b>Outcome (B,)</b>
+          <p><code>rewards</code> $R$ · <code>scores</code> · <code>response_length</code> · <code>truncated</code> · <code>total_length</code></p>
+        </div>
+      </div>
+    </div>
+
+    <h3>KL 近似（来自 <code>openrlhf/models/utils.py:compute_approx_kl</code>）</h3>
+    <p>设 <code>log_ratio</code> $= \log\pi_\theta(a|s) - \log\pi_\text{ref}(a|s)$，并支持三种 Schulman 近似：</p>
+
+    <div class="formula"><span class="tag">k1</span>
+      $\displaystyle \widehat{D}_\text{KL}^{(1)} = \log\pi_\theta - \log\pi_\text{ref}$
+    </div>
+    <div class="formula"><span class="tag">k2</span>
+      $\displaystyle \widehat{D}_\text{KL}^{(2)} = \tfrac{1}{2}\left(\log\pi_\theta - \log\pi_\text{ref}\right)^2$
+    </div>
+    <div class="formula"><span class="tag">k3 (默认，非负)</span>
+      $\displaystyle \widehat{D}_\text{KL}^{(3)} = e^{\,-\text{log\_ratio}} - 1 + \text{log\_ratio}$
+      并在最后 clamp 到 $[-10, 10]$。
+    </div>
+
+    <h3>token 级奖励合成（<code>models/utils.py:compute_reward</code>）</h3>
+    <p>先对 response 级奖励 $R$ clip 到 <code>reward_clip_range</code>，再把它注入到每个序列的最后一个 action token，并对每个 action token 减去 KL 惩罚：</p>
+
+    <div class="formula">
+      $\displaystyle r_t \;=\; \mathbb 1_{t=t_\text{eos}}\cdot R \;-\; \beta\cdot \widehat{D}_\text{KL}(s_t,a_t)$
+      <br><small>其中 $t_\text{eos}$ = action_mask 的最后一个 1 所在位置；$\beta$ = KL 控制器当前值。</small>
+    </div>
+
+    <div class="callout">
+      如果启用 <code>use_kl_loss=True</code>，则 <b>不</b> 把 KL 加进 token 级奖励，而是在 actor 损失里以 <code>kl_loss * kl_ctl</code> 形式单独加（GRPO 常见做法）。
+    </div>
+  </section>
+
+  <!-- ===================== 7. ADVANTAGE ===================== -->
+  <section id="advantage">
+    <h2><span class="num">7.</span>奖励整形与优势估计</h2>
+
+    <p>在 <code>compute_advantages_and_returns</code>（<code>experience_maker.py:238-327</code>）中，OpenRLHF 先做 <b>组内 baseline 整形</b>，再做 <b>时间维的 GAE / 累计回报</b>，最后做 <b>跨样本的 advantage 归一化</b>。</p>
+
+    <h3>7.1 组内 baseline 整形（group-wise）</h3>
+    <p>记一个 prompt 采 $G=\text{n\_samples\_per\_prompt}$ 条 response，对应奖励 $R_{i,1..G}$。</p>
+
+    <div class="formula"><span class="tag">rloo</span>
+      $\displaystyle \tilde R_{i,g} \;=\; R_{i,g} \;-\; \frac{1}{G-1}\sum_{j\ne g} R_{i,j}$
+    </div>
+    <div class="formula"><span class="tag">reinforce_baseline / dr_grpo</span>
+      $\displaystyle \tilde R_{i,g} \;=\; R_{i,g} \;-\; \overline{R_i},\quad \overline{R_i}=\frac{1}{G}\sum_g R_{i,g}$
+    </div>
+    <div class="formula"><span class="tag">group_norm (GRPO)</span>
+      $\displaystyle \tilde R_{i,g} \;=\; \frac{R_{i,g}-\overline{R_i}}{\sigma_{R_i}+10^{-9}}$
+    </div>
+    <div class="formula"><span class="tag">gae / reinforce</span>
+      不做组内整形，$\tilde R_{i,g}=R_{i,g}$。
+    </div>
+
+    <h3>7.2 GAE（<code>gae</code>）—— 需要 Critic</h3>
+    <p>在合成了 token 级 $r_t$（含 KL 惩罚）后，用 values $V_t$ 做 GAE。注意 <code>action_mask</code> 会把 padding 位置置零：</p>
+    <div class="formula">
+      $\delta_t = r_t + \gamma V_{t+1} - V_t,\quad V_{T}=0$<br>
+      $\hat A_t = \delta_t + \gamma\lambda \hat A_{t+1}$<br>
+      $G_t = \hat A_t + V_t$
+    </div>
+
+    <h3>7.3 累计回报（<code>reinforce / rloo / reinforce_baseline / group_norm / dr_grpo</code>）</h3>
+    <p>不训练 Critic，直接对 token 级 reward 做反向折扣累积，并令 <code>advantages = returns</code>：</p>
+    <div class="formula">
+      $G_t = r_t + \gamma\, G_{t+1},\qquad \hat A_t = G_t$
+      <br><small>当 <code>advantage_estimator ∈ {rloo, reinforce_baseline, group_norm, dr_grpo}</code> 时源码强制 $\gamma=1$。</small>
+    </div>
+
+    <h3>7.4 跨样本 advantage 归一化</h3>
+    <p>仅对 <code>{gae, reinforce, reinforce_baseline}</code> 执行（token 加权均值/方差）：</p>
+    <div class="formula">
+      $\mu = \dfrac{\sum_{b,t} m_{b,t}\,\hat A_{b,t}}{\sum_{b,t} m_{b,t}},\quad
+       \sigma^2 = \dfrac{\sum_{b,t} m_{b,t}\,(\hat A_{b,t}-\mu)^2}{\sum_{b,t} m_{b,t}}$
+      <br>$\hat A_{b,t} \leftarrow \dfrac{\hat A_{b,t}-\mu}{\max(\sigma,\,10^{-4})}$（若 <code>no_advantage_std_norm=True</code> 则不除 $\sigma$）。
+    </div>
+
+    <h3>7.5 估计器速查表</h3>
+    <table>
+      <thead><tr><th>估计器</th><th>需要 Critic</th><th>需要 Reference</th><th>组内整形</th><th>时间维</th><th>跨样本归一</th></tr></thead>
+      <tbody>
+        <tr><td><code>gae</code></td><td>✅</td><td>取决于 init_kl_coef</td><td>—</td><td>GAE</td><td>✅</td></tr>
+        <tr><td><code>reinforce</code></td><td>❌</td><td>取决于 init_kl_coef</td><td>—</td><td>γ 累积</td><td>✅</td></tr>
+        <tr><td><code>reinforce_baseline</code></td><td>❌</td><td>取决于 init_kl_coef</td><td>减均值</td><td>γ=1 累积</td><td>✅</td></tr>
+        <tr><td><code>rloo</code></td><td>❌</td><td>取决于 init_kl_coef</td><td>留一均值</td><td>γ=1 累积</td><td>❌</td></tr>
+        <tr><td><code>group_norm</code> (GRPO)</td><td>❌</td><td>常配 use_kl_loss</td><td>(R-μ)/σ</td><td>γ=1 累积</td><td>❌</td></tr>
+        <tr><td><code>dr_grpo</code></td><td>❌</td><td>常配 use_kl_loss</td><td>减均值</td><td>γ=1 累积</td><td>❌</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===================== 8. LOSS ===================== -->
+  <section id="ppo-loss">
+    <h2><span class="num">8.</span>Actor / Critic 损失公式</h2>
+
+    <h3>8.1 Actor —— PPO Clipped Surrogate（<code>models/loss.py:PolicyLoss</code>）</h3>
+    <p>给定当前策略 log 概率 $\log\pi_\theta$、采样时旧策略 $\log\pi_\text{old}$（= actor forward 产物）、归一化后的 $\hat A$，记重要性比：</p>
+    <div class="formula">
+      $r_t(\theta) = \exp\!\big(\log\pi_\theta(a_t|s_t) - \log\pi_\text{old}(a_t|s_t)\big)$
+    </div>
+
+    <div class="formula"><span class="tag">ppo</span>
+      $\displaystyle L_\text{PPO} \;=\; -\,\mathbb E_t\!\left[
+         \min\!\left(r_t\hat A_t,\;\text{clip}(r_t,\,1-\epsilon_\text{low},\,1+\epsilon_\text{high})\hat A_t\right)
+      \right]$
+      <br><small>参数 <code>eps_clip_low_high=(ε_low, ε_high)</code>，DAPO 常用非对称 clip。</small>
+    </div>
+
+    <div class="formula"><span class="tag">dual_clip (可选)</span>
+      对负优势再加一层下界（<a href="https://arxiv.org/pdf/1912.09729">Dual-Clip PPO</a>），防止离线样本权重爆炸造成 loss 震荡：<br>
+      $\displaystyle L^\text{dual}_t \;=\; -\begin{cases}
+        \max\!\big(\min(r_t\hat A_t, \text{clip}(\cdot)\hat A_t),\; c\cdot\hat A_t\big) & \hat A_t<0 \\
+        \min(r_t\hat A_t, \text{clip}(\cdot)\hat A_t) & \hat A_t\ge 0
+      \end{cases},\quad c=\text{dual\_clip}>1$
+    </div>
+
+    <div class="formula"><span class="tag">gspo (序列级)</span>
+      <a href="https://arxiv.org/pdf/2507.18071">GSPO</a>：先在序列维取 <code>log_ratio</code> 均值，再 exp：<br>
+      $\displaystyle \bar r^{\text{seq}}_i \;=\; \exp\!\left(\frac{\sum_t m_{i,t}(\log\pi_\theta-\log\pi_\text{old})_{i,t}}{\sum_t m_{i,t}}\right)$
+      <br>之后仍走 min-clip；当 <code>policy_loss_type=gspo</code> 时自动切换到 sequence-level loss。
+    </div>
+
+    <h3>8.2 vLLM Importance-Sampling 修正（<code>enable_vllm_is_correction</code>）</h3>
+    <p>当 vLLM 采样的 <code>log π_rollout</code> 与 actor forward 出的 <code>log π_old</code> 不完全一致（sampler/kernel 差异、不同量化等），可以对 loss 乘以一个修正权重：</p>
+    <div class="formula"><span class="tag">tis (默认)</span>
+      $\displaystyle w_t = \text{clamp}\!\big(e^{\log\pi_\text{old}-\log\pi_\text{rollout}},\; \text{low},\; \text{high}\big)$，$L\leftarrow w_t\cdot L$
+    </div>
+    <div class="formula"><span class="tag">icepop</span>
+      token 级 hard-mask：区间外系数置 0：$w_t = \mathbb 1[\text{low}\le e^{\log\pi_\text{old}-\log\pi_\text{rollout}}\le\text{high}]\cdot e^{\cdot}$
+    </div>
+    <div class="formula"><span class="tag">seq-mask-tis</span>
+      按 序列 几何均值 做 mask，但系数仍用 token 级 clamp。
+    </div>
+
+    <h3>8.3 KL Loss（<code>use_kl_loss=True</code>）</h3>
+    <p>不把 KL 注入 reward，而是作为独立项加到 actor loss：</p>
+    <div class="formula">
+      $\displaystyle L_\text{actor} \;=\; L_\text{PPO}\;+\; \beta\cdot\overline{\widehat{D}_\text{KL}}(\pi_\theta\Vert\pi_\text{ref})
+      \;+\;\alpha_\text{aux}\cdot L_\text{aux}\;-\;\alpha_\text{ent}\cdot \overline{\mathbb H(\pi_\theta)}$
+      <br><small>$\beta$ 即 <code>kl_ctl.value</code>；$L_\text{aux}$ 是 Mixtral 的 MoE 辅助损失；$\alpha_\text{ent}$ 对应 <code>entropy_loss_coef</code>。</small>
+    </div>
+
+    <h3>8.4 Critic —— Value Loss（<code>models/loss.py:ValueLoss</code>）</h3>
+    <div class="formula">
+      无 clip：$\;L_V = \tfrac{1}{2}\;\overline{(V_\phi(s_t) - G_t)^2}$<br>
+      有 clip：$V_\text{clip} = V_\text{old} + \text{clip}(V_\phi-V_\text{old},\,-\epsilon_V,\,\epsilon_V)$，
+      $\;L_V = \tfrac{1}{2}\;\overline{\max\big((V_\text{clip}-G_t)^2,\,(V_\phi-G_t)^2\big)}$
+    </div>
+    <p>其中 $V_\text{old}$ 即 <code>experience.values</code>（经验构建时 critic forward 的结果），$G_t$ 即 <code>experience.returns</code>。</p>
+
+    <h3>8.5 实际执行流（<code>ppo_actor.py:ppo_train / training_step</code>）</h3>
+    <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+    classDef x fill:#1a2e4a,stroke:#5dd5c4,color:#e6edf7
+    classDef y fill:#3a2a18,stroke:#ffb86b,color:#e6edf7
+
+    RB["ReplayBuffer + DataLoader micro_train_batch_size"]:::x
+    FW["actor(sequences, action_mask) -> log π_θ, entropy, aux_loss"]:::x
+    PL["PolicyLoss(log π_θ, log π_old, Â, action_mask, log π_rollout) -> L_PPO, clip_ratio, ppo_kl, vllm_kl"]:::x
+    KLloss["compute_approx_kl(log π_θ, log π_ref) -> kl_loss (仅 use_kl_loss)"]:::x
+    TOT["total = L_PPO + β·kl_loss + aux·L_aux − α·H"]:::y
+    BK["strategy.backward + optimizer_step + scheduler"]:::y
+    EMA["moving_average(actor, ema_model, β_ema)"]:::y
+
+    RB --> FW --> PL --> TOT --> BK --> EMA
+    FW --> KLloss --> TOT
+</pre>
+    </div>
+  </section>
+
+  <!-- ===================== 9. KL SYNC ===================== -->
+  <section id="kl-sync">
+    <h2><span class="num">9.</span>KL 控制 + 权重同步到 vLLM</h2>
+
+    <h3>9.1 Adaptive KL Controller（<a href="https://arxiv.org/pdf/1909.08593.pdf">Ziegler+ 2019</a>）</h3>
+    <p>当 <code>kl_target</code> 非空时启用；否则使用 Fixed $\beta$。源码实现见 <code>ppo_utils/kl_controller.py:10-19</code>：</p>
+    <div class="formula">
+      $e = \text{clip}\!\big(\tfrac{\overline{\text{KL}}}{\text{target}} - 1,\,-0.2,\,0.2\big)$<br>
+      $\beta_{t+1} = \beta_t \cdot \big(1 + e\cdot \tfrac{n_\text{steps}}{\text{horizon}}\big)$
+      <br><small>$n_\text{steps} = \text{rollout\_batch\_size}\cdot \text{n\_samples\_per\_prompt}$，每次 <code>train_step</code> 结束时调用一次。</small>
+    </div>
+
+    <h3>9.2 权重广播 <code>broadcast_to_vllm</code>（<code>ppo_actor.py:broadcast_to_vllm</code>）</h3>
+    <div class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant T as PPOTrainer
+    participant A as Actor rank 0 + DS engine
+    participant V as vLLM Engines
+
+    opt vllm_enable_sleep
+        T->>V: wake_up(tags=["weights"]) 只唤醒权重不唤醒 KV cache 降低峰值显存
+    end
+    T->>A: broadcast_to_vllm()
+    loop for each param
+        alt ZeRO-3
+            A->>A: GatheredParameters([p]) all-gather 到 rank 0
+        else TP > 1
+            A->>A: GatherReplacedLayerParams([p])
+        end
+        alt NCCL broadcast (colocate=False 或 async_train)
+            A->>V: engine.update_weight.remote(name, dtype, shape) 异步登记
+            A->>V: stateless_pg.broadcast(p.data, src=0)
+        else CUDA IPC (colocate + 同节点)
+            A->>A: reduce_tensor(p.data.clone()) 产生 IPC handle
+            A->>V: engine.update_weight_cuda_ipc.remote(name, ipc_handles, ...)
+        end
+    end
+    T->>V: 保持 weights-only 状态；KV cache 留到下一次 generate_samples 再唤醒
+</pre>
+    </div>
+
+    <h3>9.3 Sleep / 显存编排要点</h3>
+    <ul>
+      <li><b>训练阶段</b>：DeepSpeed 引擎 reload → fit → offload（<code>deepspeed_enable_sleep</code>），把 actor/critic 的 optimizer states 挪回 CPU。</li>
+      <li><b>生成阶段</b>：vLLM 按需 wake_up / sleep（<code>vllm_enable_sleep</code>）。</li>
+      <li><b>权重同步</b>：仅 wake weights（不含 KV），大幅降低同时持有训练 states + vLLM KV 的峰值。</li>
+      <li><b>VLM 场景</b>：<code>broadcast_to_vllm</code> 只同步 <code>requires_grad</code> 的参数（视觉编码器冻结）。</li>
+    </ul>
+  </section>
+
+  <!-- ===================== 10. TIMING ===================== -->
+  <section id="timing">
+    <h2><span class="num">10.</span>单步时间线 & 性能剖析</h2>
+
+    <p><code>train_step</code> 会在返回的 <code>status</code> 中记录四个 <code>timing/*</code> 指标，汇总为 <code>timing/step_total</code>：</p>
+
+    <div class="diagram">
+<pre class="mermaid">
+gantt
+    dateFormat  X
+    axisFormat  %s
+    title       PPO 一步的时间构成 timing/*
+    section Generation
+    vLLM rollout (generate_samples) :g1, 0, 30
+    section Experience
+    make_experience 四模型 forward + KL + advantage :e1, 30, 20
+    section Training
+    ppo_train critic + actor :t1, 50, 35
+    section Sync
+    broadcast_to_vllm (weight sync) :b1, 85, 8
+</pre>
+    </div>
+
+    <table>
+      <thead><tr><th>指标</th><th>含义</th><th>代码位置</th></tr></thead>
+      <tbody>
+        <tr><td><code>timing/generation</code></td><td>从 prompts dataloader 到 vLLM 返回 response</td><td><code>ppo_trainer.py:521-525</code></td></tr>
+        <tr><td><code>timing/make_experience</code></td><td>四类模型 forward + KL + advantage/return 计算</td><td><code>ppo_trainer.py:212-214</code></td></tr>
+        <tr><td><code>timing/ppo_train</code></td><td>actor/critic 本地 replay buffer 训练</td><td><code>ppo_trainer.py:238-240</code></td></tr>
+        <tr><td><code>timing/broadcast</code></td><td>actor → vLLM 权重广播</td><td><code>ppo_trainer.py:243-246</code></td></tr>
+        <tr><td><code>rollout/reward_mean</code></td><td>动态 batch 切分 <b>之前</b> 的真 reward 均值</td><td><code>ppo_trainer.py:410-425</code></td></tr>
+        <tr><td><code>rollout/response_length_mean</code></td><td>生成长度均值</td><td>同上</td></tr>
+        <tr><td><code>rollout/truncated_rate</code></td><td>触顶 max_new_tokens 比例</td><td>同上</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout">
+      评估（<code>evaluate</code>）在 <code>eval_steps</code> 整除时触发，会调用 <code>samples_generator.generate_eval_samples</code> 遍历整个 <code>eval_dataloader</code>，然后 <code>compute_eval_metrics</code> 输出每个 datasource 的 <code>pass@k</code>、<code>pass@1</code>、<code>response_length_mean</code>、<code>truncated_rate</code>。
+      <br>best checkpoint 默认按 <code>eval_*_pass1</code> 自动检测并保存（<code>best_metric_key</code> 也可显式指定）。
+    </div>
+  </section>
+
+  <!-- ===================== 11. ASYNC ===================== -->
+  <section id="async">
+    <h2><span class="num">11.</span>同步 vs. 异步模式</h2>
+
+    <p>入口参数 <code>--async_train</code> 决定选哪个 trainer：</p>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>同步（<code>PPOTrainer</code>, 默认）</h4>
+        <p>一步里依次：<b>rollout → experience → PPO → broadcast</b>。实现简单、内存峰值低，GPU 利用率可能有 bubble（rollout 与训练互相等待）。</p>
+      </div>
+      <div class="card">
+        <h4>异步（<code>PPOTrainerAsync</code>）</h4>
+        <p>拆成两个 Ray Actor：<code>GenerateSamplesActor</code> 持续生产，<code>TrainingActor</code> 持续消费；用 <code>rollout_queue</code> + <code>rollout_slots</code>（计数信号量）做背压，<code>VLLMLock</code> 保证 eval / weight broadcast 不与生成重叠。</p>
+      </div>
+    </div>
+
+    <div class="diagram">
+<pre class="mermaid">
+flowchart LR
+    classDef g fill:#3a1a1a,stroke:#ff6b6b,color:#e6edf7
+    classDef t fill:#1a2e4a,stroke:#5dd5c4,color:#e6edf7
+    classDef q fill:#10162e,stroke:#7c9cff,color:#e6edf7
+
+    G["GenerateSamplesActor vLLM rollout, partial_rollout"]:::g
+    Q["rollout_queue (size=async_queue_size)"]:::q
+    S["rollout_slots (counting semaphore)"]:::q
+    T["TrainingActor experience_maker + ppo_train"]:::t
+    V["vLLM Engines"]:::g
+    L["VLLMLock 串行化 eval / broadcast"]:::q
+
+    G --> Q --> T
+    T -->|done| S --> G
+    G <-->|generate| V
+    T -->|broadcast_to_vllm / evaluate| L <--> V
+</pre>
+    </div>
+
+    <div class="callout warn">
+      异步模式下同一条 policy 可能 <b>连续多步都用旧权重采样</b>，因此需要 <code>enable_vllm_is_correction</code> 搭配 TIS/ICEPOP 做偏置修正；否则 off-policyness 会恶化梯度质量。
+    </div>
+  </section>
+
+  <!-- ===================== APPENDIX ===================== -->
+  <section id="appendix">
+    <h2><span class="num">∎</span>附录：关键文件索引</h2>
+    <table>
+      <thead><tr><th>文件</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>openrlhf/cli/train_ppo_ray.py</code></td><td>入口：构建 vLLM / Actor / Critic / Reward / Reference 四组 RayActorGroup，然后 <code>PPOTrainer.remote()</code>。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_trainer.py</code></td><td>本文主角：<code>BasePPOTrainer</code> + <code>PPOTrainer</code> + <code>prepare_datasets</code> + <code>compute_eval_metrics</code>。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_trainer_async.py</code></td><td>异步训练包装：<code>GenerateSamplesActor</code>, <code>TrainingActor</code>, <code>VLLMLock</code>, 队列/信号量。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/samples_generator.py</code></td><td>prompt → vLLM 的派发 + 动态 filtering + response → Experience。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/experience_maker.py</code></td><td>四模型 forward + KL + 组内整形 + GAE / 累积回报 + 跨样本归一化。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/experience.py</code></td><td><code>Experience</code> dataclass + <code>balance_experiences</code>（DP 均衡）+ concat/split 辅助。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/kl_controller.py</code></td><td>Fixed / Adaptive KL 控制器。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/length_penalty.py</code></td><td>DAPO overlong / ProRL stop-properly 长度惩罚。</td></tr>
+        <tr><td><code>openrlhf/trainer/ppo_utils/replay_buffer.py</code></td><td>本地 <code>NaiveReplayBuffer</code> + dynamic batch 设置。</td></tr>
+        <tr><td><code>openrlhf/trainer/ray/launcher.py</code></td><td><code>RayActorGroup</code>、<code>ReferenceModelActor</code>、<code>RewardModelActor</code>。</td></tr>
+        <tr><td><code>openrlhf/trainer/ray/ppo_actor.py</code></td><td><code>ActorPPOTrainer</code>（本地 PPO 训练逻辑）+ <code>PolicyModelActor</code>（Ray 远程包装）+ <code>broadcast_to_vllm</code>。</td></tr>
+        <tr><td><code>openrlhf/trainer/ray/ppo_critic.py</code></td><td><code>CriticPPOTrainer</code> + <code>CriticModelActor</code>。</td></tr>
+        <tr><td><code>openrlhf/trainer/ray/vllm_engine.py</code></td><td>vLLM Ray Actor 工厂、sleep/wake、<code>update_weight</code>/<code>update_weight_cuda_ipc</code>。</td></tr>
+        <tr><td><code>openrlhf/models/loss.py</code></td><td><code>PolicyLoss</code>（PPO / GSPO / dual-clip / vLLM IS 修正）+ <code>ValueLoss</code>。</td></tr>
+        <tr><td><code>openrlhf/models/utils.py</code></td><td><code>compute_approx_kl</code>（k1/k2/k3）+ <code>compute_reward</code>（KL 注入 + 末 token 稀疏奖励）。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  </main>
+</div>
+
+<footer>
+  Generated for OpenRLHF · 基于 <code>openrlhf/trainer/ppo_trainer.py</code> 的实现解析 · 图表由 Mermaid 渲染，公式由 MathJax 渲染
+</footer>
+
+<script>
+  // Mermaid init with dark theme
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'base',
+    themeVariables: {
+      darkMode: true,
+      background: '#10162e',
+      primaryColor: '#1a2448',
+      primaryTextColor: '#e6edf7',
+      primaryBorderColor: '#7c9cff',
+      lineColor: '#7c9cff',
+      secondaryColor: '#17352f',
+      tertiaryColor: '#34182c',
+      clusterBkg: '#0f1a3a',
+      clusterBorder: '#253057',
+      edgeLabelBackground: '#0b1021',
+      fontSize: '14px',
+      fontFamily: '-apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif'
+    },
+    flowchart: { htmlLabels: true, curve: 'basis' },
+    sequence: { useMaxWidth: true, wrap: true, actorMargin: 40 },
+    gantt: { useMaxWidth: true }
+  });
+
+  // TOC active-section highlight
+  const links = document.querySelectorAll('nav.toc a');
+  const sections = Array.from(links).map(a => document.querySelector(a.getAttribute('href')));
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        const id = e.target.id;
+        links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + id));
+      }
+    });
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  sections.forEach(s => s && obs.observe(s));
+</script>
+</body>
+</html>

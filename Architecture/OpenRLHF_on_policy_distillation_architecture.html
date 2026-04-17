@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpenRLHF · On-Policy Distillation 实现架构与流程图</title>
+<!-- Mermaid for flowcharts -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<!-- MathJax for formulas -->
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$','$$'], ['\\[','\\]']] },
+    svg: { fontCache: 'global' }
+  };
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #111c33;
+    --panel-2: #172241;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #22d3ee;
+    --student: #60a5fa;
+    --teacher: #f472b6;
+    --reward: #fbbf24;
+    --critic: #a78bfa;
+    --vllm: #34d399;
+    --border: #1e293b;
+    --code-bg: #0b1222;
+    --highlight: #facc15;
+    --warn-bg: #3f2a14;
+    --warn-border: #d97706;
+    --good-bg: #0e2a1f;
+    --good-border: #10b981;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif; line-height: 1.7; }
+  a { color: var(--accent); text-decoration: none; }
+  code { background: var(--code-bg); color: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.92em; font-family: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace; }
+  pre { background: var(--code-bg); padding: 14px 18px; border-radius: 8px; overflow-x: auto; border: 1px solid var(--border); }
+  pre code { padding: 0; background: transparent; }
+
+  /* Header */
+  header.hero {
+    padding: 56px 48px 40px;
+    background: linear-gradient(135deg, #0b1a3b 0%, #1e3a8a 50%, #0ea5e9 100%);
+    border-bottom: 1px solid var(--border);
+  }
+  header.hero h1 { margin: 0 0 8px; font-size: 34px; letter-spacing: -0.5px; }
+  header.hero .subtitle { color: #cbd5e1; font-size: 16px; margin-bottom: 22px; }
+  header.hero .badges { display: flex; gap: 10px; flex-wrap: wrap; }
+  header.hero .badge {
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 32px 32px 80px; }
+
+  h2.section {
+    font-size: 24px; margin: 44px 0 14px; padding-left: 14px;
+    border-left: 4px solid var(--accent);
+  }
+  h3 { font-size: 18px; color: #cbd5e1; margin: 24px 0 10px; }
+
+  /* Panels */
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 22px 26px; margin: 14px 0 24px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  }
+  .panel.soft { background: var(--panel-2); }
+
+  .callout {
+    border-left: 4px solid var(--accent-2);
+    background: rgba(34, 211, 238, 0.08);
+    padding: 14px 18px; margin: 14px 0; border-radius: 0 8px 8px 0;
+  }
+  .callout.warn { border-color: var(--warn-border); background: var(--warn-bg); }
+  .callout.good { border-color: var(--good-border); background: var(--good-bg); }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 960px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 14px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--panel-2); color: var(--accent); font-weight: 600; }
+  tr:hover td { background: rgba(56, 189, 248, 0.05); }
+
+  /* Role chips */
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-right: 6px; }
+  .chip.student  { background: rgba(96,165,250,0.2);  color: var(--student);  border: 1px solid var(--student); }
+  .chip.teacher  { background: rgba(244,114,182,0.2); color: var(--teacher);  border: 1px solid var(--teacher); }
+  .chip.reward   { background: rgba(251,191,36,0.2);  color: var(--reward);   border: 1px solid var(--reward); }
+  .chip.critic   { background: rgba(167,139,250,0.2); color: var(--critic);   border: 1px solid var(--critic); }
+  .chip.vllm     { background: rgba(52,211,153,0.2);  color: var(--vllm);     border: 1px solid var(--vllm); }
+  .chip.muted    { background: rgba(148,163,184,0.15);color: var(--muted);    border: 1px solid var(--muted); }
+
+  /* Mermaid sizing */
+  .mermaid { background: var(--panel-2); border: 1px solid var(--border); padding: 18px; border-radius: 12px; margin: 10px 0 20px; }
+  .mermaid svg { max-width: 100% !important; height: auto !important; }
+
+  /* TOC */
+  nav.toc { position: sticky; top: 0; background: rgba(15,23,42,0.95); backdrop-filter: blur(8px); padding: 10px 32px; border-bottom: 1px solid var(--border); z-index: 10; }
+  nav.toc ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+  nav.toc li a { color: var(--muted); }
+  nav.toc li a:hover { color: var(--accent); }
+
+  /* Formula box */
+  .formula-box {
+    background: var(--panel-2); border: 1px dashed var(--accent); border-radius: 10px;
+    padding: 14px 20px; margin: 10px 0; font-size: 15px;
+  }
+
+  footer { text-align: center; padding: 32px 16px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); margin-top: 40px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>OpenRLHF · On-Policy Distillation 实现架构与流程图</h1>
+  <div class="subtitle">基于当前代码库（<code>openrlhf/</code>）梳理 On-Policy Distillation 的逻辑映射、数据流与执行架构</div>
+  <div class="badges">
+    <span class="badge">Ray 单控制器</span>
+    <span class="badge">vLLM Rollout</span>
+    <span class="badge">DeepSpeed ZeRO</span>
+    <span class="badge">Reference Model = Teacher</span>
+    <span class="badge">Actor Model = Student</span>
+    <span class="badge">use_kl_loss + k3 estimator</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <ul>
+    <li><a href="#note">⚠️ 关键说明</a></li>
+    <li><a href="#principle">① OPD 原理</a></li>
+    <li><a href="#arch">② 整体架构</a></li>
+    <li><a href="#loop">③ 训练主循环</a></li>
+    <li><a href="#experience">④ Experience 制作</a></li>
+    <li><a href="#loss">⑤ Loss 组成</a></li>
+    <li><a href="#mapping">⑥ OPD ↔ 框架映射</a></li>
+    <li><a href="#recipe">⑦ 配置配方</a></li>
+    <li><a href="#summary">⑧ 总结</a></li>
+  </ul>
+</nav>
+
+<main>
+
+<!-- ========== Key note ========== -->
+<section id="note">
+<div class="callout warn">
+  <b>⚠️ 代码库现状说明</b><br />
+  当前 OpenRLHF 仓库（<code>openrlhf/trainer/</code>）中 <b>没有独立命名的 On-Policy Distillation trainer</b>。<br />
+  README 正式列出的 RL 算法包括：<b>PPO / REINFORCE++ / REINFORCE++-baseline / RLOO / GRPO / Dr.GRPO</b>。<br />
+  不过，<b>OPD 所需的全部计算组件在框架中已完整存在</b>——只需把「Reference Model」换成 Teacher 模型，并通过参数将 KL 作为主损失即可获得 OPD 的训练语义。下面的流程图正是这种「复用现有 PPO Trainer 实现 OPD」的落地路径。
+</div>
+</section>
+
+<!-- ========== 1. Principle ========== -->
+<h2 class="section" id="principle">① On-Policy Distillation 原理回顾</h2>
+<div class="panel">
+  <p>
+    <b>On-Policy Distillation (OPD)</b> 结合了 <b>RL 的 on-policy 采样</b> 与 <b>知识蒸馏的 dense 监督</b>：
+    学生策略 $\pi_S$ 自己采样轨迹 $(s_t, a_t)$，教师策略 $\pi_T$（冻结，参数量更大）为每个 token 提供 log-prob；
+    目标是让学生在自身访问到的状态分布下，<b>每一步都贴近教师分布</b>。
+  </p>
+
+  <div class="formula-box">
+    <div><b>Per-token 目标（reverse KL，在学生分布下取期望）</b>:</div>
+    $$\mathcal{L}_{\text{OPD}}(\theta) \;=\; \mathbb{E}_{s_t \sim \pi_S}\!\left[\, D_{\mathrm{KL}}\!\left(\pi_S(\cdot\mid s_t)\,\Vert\,\pi_T(\cdot\mid s_t)\right) \,\right]$$
+    <div>单样本估计（在采样到的 $a_t \sim \pi_S$ 上）:</div>
+    $$\widehat{\mathrm{KL}}_{k3}(s_t, a_t) \;=\; \underbrace{\exp\!\bigl(\log \pi_T - \log \pi_S\bigr) - 1 - \bigl(\log \pi_T - \log \pi_S\bigr)}_{\text{Schulman k3 估计器，非负、低方差}}$$
+  </div>
+
+  <p>
+    在 OpenRLHF 中，<code>compute_approx_kl(log_probs, log_probs_base, kl_estimator="k3")</code>
+    （<code>openrlhf/models/utils.py</code>）正是该估计器的实现；只要把 <code>log_probs_base</code> 接到 <b>Teacher 模型</b> 的前向输出，就是标准的 OPD 单步损失。
+  </p>
+</div>
+
+<!-- ========== 2. Architecture ========== -->
+<h2 class="section" id="arch">② 整体执行架构（Ray + vLLM + DeepSpeed）</h2>
+<div class="panel">
+  <p>
+    OpenRLHF 采用「<b>单控制器（Single Controller） + 多 Ray Actor 组</b>」的分层架构。Driver 上的 <code>PPOTrainer</code>
+    编排所有模型组，学生模型（Actor）训练时通过 NCCL/CUDA-IPC 把权重广播给 vLLM 引擎用于下一轮 rollout。<br/>
+    对于 OPD，<b>Reference Model Actor 被当作 Teacher 加载</b>（只做前向推理、不更新权重），Actor Model 即 Student。
+  </p>
+
+  <div class="mermaid">
+flowchart TB
+  classDef driver   fill:#1e3a8a,stroke:#60a5fa,color:#fff
+  classDef student  fill:#1e3a8a,stroke:#60a5fa,color:#dbeafe
+  classDef teacher  fill:#701a46,stroke:#f472b6,color:#fce7f3
+  classDef rm       fill:#713f12,stroke:#fbbf24,color:#fef3c7
+  classDef critic   fill:#3b0764,stroke:#a78bfa,color:#ede9fe
+  classDef vllm     fill:#064e3b,stroke:#34d399,color:#d1fae5
+  classDef data     fill:#0b1222,stroke:#64748b,color:#cbd5e1
+
+  D["🧭 Ray Driver: PPOTrainer<br/>openrlhf/trainer/ppo_trainer.py"]:::driver
+
+  subgraph TG["🧱 训练侧 (DeepSpeed ZeRO + 可选 Ring-Attn / TP)"]
+    A["Actor Model Group<br/>PolicyModelActor × N<br/>🎓 Student π<sub>S</sub> (trainable)"]:::student
+    R["Reference Model Group<br/>ReferenceModelActor × N<br/>🧑‍🏫 Teacher π<sub>T</sub> (frozen)"]:::teacher
+    RM["Reward Model Group (可选)<br/>RewardModelActor × N"]:::rm
+    C["Critic Model Group (仅 GAE)<br/>CriticModelActor × N"]:::critic
+  end
+
+  subgraph RG["🚀 Rollout 侧 (vLLM 推理引擎)"]
+    V1["vLLM Engine 1"]:::vllm
+    V2["vLLM Engine 2"]:::vllm
+    Vk["... vLLM Engine k"]:::vllm
+  end
+
+  subgraph DS["📦 数据"]
+    PD["PromptDataset<br/>+ DataLoader"]:::data
+    EM["Experience (B,T,A)<br/>sequences / action_mask /<br/>action_log_probs /<br/>base_action_log_probs / kl / ..."]:::data
+  end
+
+  PD --> D
+  D -- "1.生成: generate_samples" --> V1 & V2 & Vk
+  V1 & V2 & Vk -- "responses + rollout_log_probs" --> D
+  D -- "2.make_experience<br/>dispatch forward" --> A
+  D -- "2. forward (Teacher logπ)" --> R
+  D -- "2. forward (reward)" --> RM
+  D -- "2. forward (value, 仅GAE)" --> C
+  A --> EM
+  R --> EM
+  RM --> EM
+  C --> EM
+  EM -- "3. PPO/Distill 更新" --> A
+  A -- "4. broadcast_to_vllm<br/>NCCL / CUDA-IPC" --> V1 & V2 & Vk
+  </div>
+
+  <div class="grid-3">
+    <div>
+      <h3><span class="chip student">Student</span> Actor Model Group</h3>
+      <p>实现：<code>ActorPPOTrainer</code>（<code>openrlhf/trainer/ray/ppo_actor.py</code>）<br/>
+      角色：可训练的小模型；负责<br/>① rollout 时的 log-prob 快照；<br/>② 训练时的梯度更新；<br/>③ 权重广播到 vLLM。</p>
+    </div>
+    <div>
+      <h3><span class="chip teacher">Teacher</span> Reference Model Group</h3>
+      <p>实现：<code>ReferenceModelActor</code>（<code>openrlhf/trainer/ray/launcher.py</code>）<br/>
+      仅实现 <code>forward()</code>，<code>torch.no_grad()</code> + <code>.eval()</code>；<br/>
+      OPD 场景下：<b>用 Teacher 大模型初始化</b>（<code>--pretrain</code> 指向 Teacher 路径），提供 <code>base_action_log_probs</code>。</p>
+    </div>
+    <div>
+      <h3><span class="chip vllm">Rollout</span> vLLM Engines</h3>
+      <p>实现：<code>create_vllm_engines()</code>（<code>openrlhf/trainer/ray/vllm_engine.py</code>）<br/>
+      承载 <b>Student 的 on-policy 采样</b>；<br/>训练结束后通过 <code>broadcast_to_vllm()</code> 同步 Student 最新权重。</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    💡 <b>核心洞察</b>：OpenRLHF 已经存在的 <code>actor + reference</code> 二元结构，本质就是 <code>student + teacher</code> 二元结构。
+    「从 PPO 切到 OPD」并不需要新增模型组，只需改变 Reference Model 的初始化权重与 KL 系数的作用方式。
+  </div>
+</div>
+
+<!-- ========== 3. Training loop ========== -->
+<h2 class="section" id="loop">③ 训练主循环（<code>PPOTrainer.fit</code> → <code>train_step</code>）</h2>
+<div class="panel">
+  <p>下图对应 <code>openrlhf/trainer/ppo_trainer.py</code> 中 <code>fit()</code> → <code>train_step()</code> → <code>ppo_train()</code>
+  以及 <code>openrlhf/trainer/ppo_utils/samples_generator.py</code> 的 <code>generate_samples()</code> 整条训练流水线。</p>
+
+  <div class="mermaid">
+flowchart TD
+  classDef step    fill:#172241,stroke:#38bdf8,color:#e2e8f0
+  classDef student fill:#1e3a8a,stroke:#60a5fa,color:#dbeafe
+  classDef teacher fill:#701a46,stroke:#f472b6,color:#fce7f3
+  classDef opt     fill:#064e3b,stroke:#34d399,color:#d1fae5
+  classDef ctrl    fill:#3f2a14,stroke:#f59e0b,color:#fef3c7
+  classDef io      fill:#0b1222,stroke:#64748b,color:#cbd5e1
+
+  Start([🏁 fit: for episode in num_episodes]):::ctrl
+  A1[prompts_dataloader 取一批 prompts<br/>rollout_batch_size × n_samples_per_prompt]:::io
+  A2["🌀 SamplesGenerator.generate_samples()<br/>通过 vLLM 并发 rollout<br/>返回 Experience 列表"]:::student
+  A3["🧮 train_step:<br/>make_experience_batch"]:::step
+  A4["📊 _compute_rollout_stats<br/>reward/response_length/truncated"]:::step
+  A5["⚖️ balance_experiences (DP 均衡)"]:::step
+  A6["📥 actor/critic.append(experience)"]:::step
+  A7["🎯 ppo_train (actor/critic 并发 fit)"]:::opt
+  A8{"vllm_engines?"}:::ctrl
+  A9["📡 broadcast_to_vllm<br/>Student → vLLM 权重同步"]:::opt
+  A10["📈 KL 控制器更新 kl_ctl<br/>(AdaptiveKL / FixedKL)"]:::ctrl
+  A11["💾 日志 + checkpoint (save_steps)"]:::step
+  A12{"global_step % eval_steps == 0?"}:::ctrl
+  A13["🧪 evaluate (eval_dataloader)<br/>save_best_checkpoint"]:::step
+  A14{"loader 耗尽?"}:::ctrl
+  End([🏴 训练结束]):::ctrl
+
+  Start --> A1 --> A2 --> A3 --> A4 --> A5 --> A6 --> A7 --> A8
+  A8 -- "是" --> A9 --> A10
+  A8 -- "否" --> A10
+  A10 --> A11 --> A12
+  A12 -- "是" --> A13 --> A14
+  A12 -- "否" --> A14
+  A14 -- "否" --> A1
+  A14 -- "是" --> End
+  </div>
+
+  <h3>关键代码路径</h3>
+  <table>
+    <thead><tr><th>阶段</th><th>文件 : 函数</th><th>职责</th></tr></thead>
+    <tbody>
+      <tr><td>Rollout</td><td><code>ppo_utils/samples_generator.py</code> : <code>_generate_vllm</code></td><td>按 prompt 负载均衡分发到 vLLM 引擎，拿回 <code>observation_tokens / action_ranges / rollout_log_probs</code> 并封装成 <code>Experience</code></td></tr>
+      <tr><td>Experience</td><td><code>ppo_utils/experience_maker.py</code> : <code>make_experience</code></td><td>对同一批 samples 并行触发 actor/ref/reward/critic 的 <code>forward</code>；计算 <code>base_action_log_probs</code> 与 <code>kl</code></td></tr>
+      <tr><td>优势计算</td><td><code>ppo_utils/experience_maker.py</code> : <code>compute_advantages_and_returns</code></td><td>根据 <code>advantage_estimator</code>（gae/rloo/reinforce_baseline/group_norm/dr_grpo）做 reward shaping + baseline 减除</td></tr>
+      <tr><td>训练步</td><td><code>ray/ppo_actor.py</code> : <code>training_step</code></td><td>Student 二次前向拿到带梯度的 <code>action_log_probs</code>；调用 <code>PolicyLoss</code> 与 KL 项计算 total loss</td></tr>
+      <tr><td>权重同步</td><td><code>trainer/ppo_trainer.py</code> : <code>broadcast_to_vllm</code></td><td>Rank0 → 所有 vLLM engines；支持 ZeRO1/2 直接广播或 ZeRO3 先 allgather</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ========== 4. Experience ========== -->
+<h2 class="section" id="experience">④ Experience 制作：学生 & 教师的两次前向</h2>
+<div class="panel">
+  <p>OPD 的 <b>每步双前向</b>（Student + Teacher）在框架里由 <code>RemoteExperienceMaker.make_experience</code> 并发触发，
+    两组 <code>log π(a\|s)</code> 再喂给 <code>compute_approx_kl</code>：</p>
+
+  <div class="mermaid">
+flowchart LR
+  classDef data    fill:#0b1222,stroke:#64748b,color:#cbd5e1
+  classDef student fill:#1e3a8a,stroke:#60a5fa,color:#dbeafe
+  classDef teacher fill:#701a46,stroke:#f472b6,color:#fce7f3
+  classDef kl      fill:#064e3b,stroke:#34d399,color:#d1fae5
+  classDef reward  fill:#713f12,stroke:#fbbf24,color:#fef3c7
+
+  S["samples_list (B,T)<br/>sequences / attention_mask /<br/>action_mask / mm_train_inputs"]:::data
+
+  S -- "_dispatch_forward (VLM-aware)" --> A["🎓 Student Actor.forward<br/>ring_attn/TP 分片<br/>→ action_log_probs<br/>logπ_S(a|s)"]:::student
+  S -- "_dispatch_forward" --> R["🧑‍🏫 Teacher ReferenceModel.forward<br/>torch.no_grad, eval()<br/>→ base_action_log_probs<br/>logπ_T(a|s)"]:::teacher
+  S -- "(可选) forward" --> RW["💰 Reward Model.forward<br/>→ rewards (episode-level)<br/>或用 agent_func / remote RM"]:::reward
+  S -- "(仅 GAE)" --> CR["📈 Critic.forward → V(s)"]:::data
+
+  A --> KL["⚗️ compute_approx_kl<br/>kl_estimator=k3 推荐<br/>输出 per-token KL (B,A)"]:::kl
+  R --> KL
+
+  KL --> E["🗃️ Experience 字段<br/>• action_log_probs (B,A)<br/>• base_action_log_probs (B,A)  ← 若 use_kl_loss<br/>• kl (B,A)<br/>• values (B,A)<br/>• rewards (B,)"]:::data
+  RW --> E
+  CR --> E
+  A --> E
+  R --> E
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <h3>两条 KL 使用路径（二选一）</h3>
+      <ul>
+        <li><b>KL-as-reward</b>（默认 PPO 路径）：<code>use_kl_loss=False</code>，KL 以 <code>kl_coef</code> 作为每 token 的负奖励项加到 <code>compute_reward</code> 里，参与 advantage 计算。</li>
+        <li><b>KL-as-loss</b>（<b>OPD 路径</b>）：<code>use_kl_loss=True</code>，训练步里重新计算 KL 并直接加到 total loss 中；同时 <code>experience.base_action_log_probs</code> 会被保留以供训练侧重算 KL。</li>
+      </ul>
+    </div>
+    <div>
+      <h3>VLM / Agent / Packing 兼容</h3>
+      <ul>
+        <li>多模态：<code>mm_train_inputs_list</code> 一并透传给 Actor / Reference，保持 Teacher 的视觉分支一致。</li>
+        <li>Agent：<code>agent_func_path</code> 让 rollout 变成多步交互，但 Experience 结构不变。</li>
+        <li>Packing / Ring-Attn：<code>gather_and_pad_tensor</code> 保证 log-prob 对齐 <code>action_mask</code>。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 5. Loss ========== -->
+<h2 class="section" id="loss">⑤ 训练步 Loss 组成（OPD 视角）</h2>
+<div class="panel">
+  <p>
+    OpenRLHF 的训练侧 Loss 在 <code>ActorPPOTrainer.training_step</code>（<code>openrlhf/trainer/ray/ppo_actor.py</code>）构建。
+    下图标出 OPD 场景下 <b>哪些项主导</b>、<b>哪些项被弱化</b>：
+  </p>
+
+  <div class="mermaid">
+flowchart TD
+  classDef input   fill:#0b1222,stroke:#64748b,color:#cbd5e1
+  classDef student fill:#1e3a8a,stroke:#60a5fa,color:#dbeafe
+  classDef teacher fill:#701a46,stroke:#f472b6,color:#fce7f3
+  classDef loss    fill:#064e3b,stroke:#34d399,color:#d1fae5
+  classDef focus   fill:#3f2a14,stroke:#facc15,color:#fef3c7,stroke-width:3px
+
+  seq["sequences (B,T)<br/>+ action_mask (B,A)"]:::input
+
+  seq --> FS["🎓 Student.forward (带梯度)<br/>→ action_log_probs  logπ_S"]:::student
+
+  old["old_action_log_probs<br/>(Experience 里的快照)"]:::input
+  adv["advantages<br/>(group_norm / reinforce_baseline / ...)"]:::input
+  base["base_action_log_probs<br/>= logπ_T   ← 👨‍🏫 Teacher 冻结输出"]:::teacher
+
+  FS --> PL["⚙️ PolicyLoss (PPO/GSPO)<br/>ratio = exp(logπ_S - logπ_S<sup>old</sup>)<br/>clip surrogate × advantages<br/>→ actor_loss"]:::loss
+  old --> PL
+  adv --> PL
+
+  FS --> KLF["⚗️ compute_approx_kl (k3)<br/>→ kl (B,A)<br/>masked_mean → kl_loss"]:::focus
+  base --> KLF
+
+  FS --> ENT["🌡️ entropy_loss (可选)"]:::loss
+
+  PL --> SUM["<b>loss = actor_loss + kl_ctl × kl_loss − coef_ent × entropy_loss</b>"]:::focus
+  KLF --> SUM
+  ENT --> SUM
+
+  SUM --> BK["🔁 strategy.backward + optimizer_step<br/>(DeepSpeed ZeRO)"]:::loss
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <h3>OPD 配置下各项的实际作用</h3>
+      <table>
+        <thead><tr><th>项</th><th>OPD 模式下</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>actor_loss</code> (PPO clip)</td><td><span class="chip muted">弱化 / 可降至 0</span></td><td>若 reward 为常量或 <code>advantages≈0</code>，该项接近 0，可关闭或作为辅助</td></tr>
+          <tr><td><code>kl_loss</code></td><td><span class="chip teacher">主损失</span></td><td>KL(πS‖πT) 通过 <code>use_kl_loss=True</code> 直接加到 total loss，<code>init_kl_coef</code> 设大</td></tr>
+          <tr><td><code>entropy_loss</code></td><td><span class="chip muted">可选</span></td><td>用于探索正则（<code>entropy_loss_coef</code>）</td></tr>
+          <tr><td><code>vllm_is_correction</code></td><td><span class="chip muted">可保留</span></td><td>vLLM 与训练前向数值差距大时开启 TIS / ICEPOP 做 off-policy 修正</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>与 k1 / k2 / k3 估计器的关系</h3>
+      <div class="formula-box">
+        <div><b>k1（默认 KL-as-reward）</b>：$\hat D = \log\pi_S - \log\pi_T$（可正可负，用作 reward penalty）</div>
+        <div><b>k2</b>：$\hat D = \tfrac12(\log\pi_S - \log\pi_T)^2$（平方，低方差）</div>
+        <div><b>k3（推荐 OPD）</b>：$\hat D = e^{\log\pi_T-\log\pi_S}-1-(\log\pi_T-\log\pi_S)$（<b>非负</b>，与真 KL 无偏，一致性好）</div>
+      </div>
+      <div class="callout good">
+        ✅ <b>KL-as-loss 模式下，官方建议 <code>kl_estimator ∈ {k2, k3}</code>；OPD 最佳选择是 <code>k3</code>。</b>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 6. Mapping ========== -->
+<h2 class="section" id="mapping">⑥ OPD 语义 ↔ OpenRLHF 组件对照表</h2>
+<div class="panel">
+  <table>
+    <thead>
+      <tr>
+        <th>OPD 概念</th>
+        <th>OpenRLHF 组件</th>
+        <th>代码位置</th>
+        <th>关键参数</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>学生策略 $\pi_S$（可训练）</td>
+        <td><span class="chip student">Actor Model Group</span></td>
+        <td><code>openrlhf/trainer/ray/ppo_actor.py</code> → <code>PolicyModelActor</code> / <code>ActorPPOTrainer</code></td>
+        <td><code>--pretrain</code>（指向 Student 权重）</td>
+      </tr>
+      <tr>
+        <td>教师策略 $\pi_T$（冻结）</td>
+        <td><span class="chip teacher">Reference Model Group</span></td>
+        <td><code>openrlhf/trainer/ray/launcher.py</code> → <code>ReferenceModelActor.forward</code></td>
+        <td><code>--init_kl_coef &gt; 0</code> 才会启用；Ref 模型默认加载 <code>--pretrain</code> 权重 → <b>OPD 需改为加载 Teacher 权重</b>（代码中 <code>ref_model.async_init_model_from_pretrained(strategy, args.pretrain)</code>，可在此处改为独立的 <code>--teacher_pretrain</code>）</td>
+      </tr>
+      <tr>
+        <td>On-policy 状态采样</td>
+        <td><span class="chip vllm">vLLM Engines + SamplesGenerator</span></td>
+        <td><code>openrlhf/trainer/ppo_utils/samples_generator.py</code></td>
+        <td><code>--vllm_num_engines</code>, <code>--n_samples_per_prompt</code>, <code>--temperature</code></td>
+      </tr>
+      <tr>
+        <td>学生 / 教师 log-prob</td>
+        <td><code>action_log_probs</code> / <code>base_action_log_probs</code></td>
+        <td><code>experience_maker.py</code> → <code>make_experience</code></td>
+        <td>自动产出；OPD 必须保证 <code>initial_model_group is not None</code></td>
+      </tr>
+      <tr>
+        <td>KL 估计器</td>
+        <td><code>compute_approx_kl</code></td>
+        <td><code>openrlhf/models/utils.py</code></td>
+        <td><code>--kl_estimator k3</code></td>
+      </tr>
+      <tr>
+        <td>KL 作为主 loss</td>
+        <td>training_step 里 <code>loss = actor_loss + kl_loss × kl_ctl</code></td>
+        <td><code>openrlhf/trainer/ray/ppo_actor.py :293-311</code></td>
+        <td><code>--use_kl_loss</code>, <code>--init_kl_coef</code>（大）</td>
+      </tr>
+      <tr>
+        <td>奖励/优势（OPD 可弱化）</td>
+        <td><code>compute_advantages_and_returns</code></td>
+        <td><code>experience_maker.py</code></td>
+        <td><code>--advantage_estimator group_norm</code>（或用常量 reward 使 advantages≈0）</td>
+      </tr>
+      <tr>
+        <td>学生权重回传到 rollout</td>
+        <td><code>broadcast_to_vllm</code></td>
+        <td><code>ppo_trainer.py</code> + <code>ray/ppo_actor.py</code></td>
+        <td><code>--vllm_sync_backend nccl</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    🔧 <b>落地 OPD 时的唯一修改点</b>：在 <code>openrlhf/cli/train_ppo_ray.py</code> 中，Reference Model 初始化行
+    <code>ref_model.async_init_model_from_pretrained(strategy, args.pretrain)</code> 目前复用 <code>--pretrain</code>（= Student 路径）。
+    要做真正的 OPD，需要新增一个 <code>--teacher_pretrain</code> 参数并改为 <code>... (strategy, args.teacher_pretrain)</code>；
+    这是从「PPO/GRPO 的 KL-to-Init」切换到「真正蒸馏」所需的<b>唯一结构性改动</b>。
+  </div>
+</div>
+
+<!-- ========== 7. Recipe ========== -->
+<h2 class="section" id="recipe">⑦ OPD 配置「配方」（映射到现有 CLI 参数）</h2>
+<div class="panel">
+  <div class="grid-2">
+    <div>
+      <h3>A · 纯蒸馏（Pure OPD）</h3>
+      <ul>
+        <li><code>--pretrain</code> = Student 小模型</li>
+        <li><i>(需要轻改)</i> <code>--teacher_pretrain</code> = Teacher 大模型 → Reference Model 加载它</li>
+        <li><code>--use_kl_loss</code>  ← 打开</li>
+        <li><code>--kl_estimator k3</code>  ← 非负 KL</li>
+        <li><code>--init_kl_coef 1.0</code>（较大，KL 为主导）</li>
+        <li><code>--advantage_estimator group_norm</code></li>
+        <li>reward 函数返回常量 0（或跳过 reward model），此时 <code>advantages ≈ 0</code>，<code>actor_loss ≈ 0</code>，总 loss ≈ kl_loss × kl_ctl</li>
+      </ul>
+    </div>
+    <div>
+      <h3>B · RL + Distill 混合（RLVR + OPD）</h3>
+      <ul>
+        <li><code>--pretrain</code> = Student，<code>--teacher_pretrain</code> = Teacher</li>
+        <li>使用真实 reward（remote RM 或 <code>agent_func_path</code>）</li>
+        <li><code>--use_kl_loss</code> + <code>--kl_estimator k3</code></li>
+        <li><code>--init_kl_coef 0.01~0.1</code>（蒸馏作为正则项）</li>
+        <li><code>--advantage_estimator reinforce_baseline</code> 或 <code>group_norm</code></li>
+        <li>同时利用<b>任务 reward 驱动能力提升</b> + <b>Teacher KL 提供 dense 监督</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout good">
+    💡 <b>实用观察</b>：当前 <code>README.md</code> 中提到的 <b>「Refactored based on Single Controller + Unified Packing Samples」</b>
+    设计恰好让新增「Teacher = 独立模型」只需局部修改 CLI 入口即可，无需动训练核心。OPD 是框架的「自然扩展」。
+  </div>
+</div>
+
+<!-- ========== 8. Summary ========== -->
+<h2 class="section" id="summary">⑧ 总结：OPD 在 OpenRLHF 中的执行全景</h2>
+<div class="panel">
+  <div class="mermaid">
+flowchart LR
+  classDef phase fill:#172241,stroke:#38bdf8,color:#e2e8f0
+  classDef S fill:#1e3a8a,stroke:#60a5fa,color:#dbeafe
+  classDef T fill:#701a46,stroke:#f472b6,color:#fce7f3
+  classDef L fill:#064e3b,stroke:#34d399,color:#d1fae5
+
+  P1["① Prompt<br/>PromptDataset"]:::phase
+  P2["② On-policy rollout<br/>🎓 Student @ vLLM<br/>采样 (s, a) ~ π<sub>S</sub>"]:::S
+  P3["③ 双前向<br/>🎓 Student: logπ<sub>S</sub>(a|s)<br/>👨‍🏫 Teacher (Ref): logπ<sub>T</sub>(a|s)"]:::T
+  P4["④ KL<sub>k3</sub>(π<sub>S</sub>‖π<sub>T</sub>)<br/>+ (可选) task reward/adv"]:::L
+  P5["⑤ loss = α · actor_loss<br/>+ β · kl_loss + γ · ent"]:::L
+  P6["⑥ DeepSpeed backward<br/>+ optimizer_step"]:::L
+  P7["⑦ broadcast_to_vllm<br/>Student 权重同步"]:::S
+
+  P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P2
+  </div>
+
+  <h3>关键结论</h3>
+  <ol>
+    <li><b>OpenRLHF 当前没有 `on_policy_distillation` 命名的 trainer</b>；但通过 <span class="chip teacher">Reference→Teacher</span> + <span class="chip">use_kl_loss + k3 + large init_kl_coef</span> 的组合，现有 <code>PPOTrainer</code> 即可承担 OPD 的完整训练语义。</li>
+    <li>OPD 与 PPO / GRPO 共享同一套 <b>Ray 单控制器 + vLLM rollout + DeepSpeed 训练</b> 基础设施，切换算法只是修改 advantage estimator 与 KL 使用方式。</li>
+    <li>与纯 SFT 相比，OPD 在 <b>on-policy 的学生状态分布</b>上监督，避免 exposure bias；与纯 RL 相比，OPD 拥有 <b>每 token dense 监督</b>，样本效率显著更高。</li>
+    <li>若要正式添加「独立 OPD trainer」，建议的最小侵入路径：
+      <ul>
+        <li>在 <code>train_ppo_ray.py</code> 增加 <code>--teacher_pretrain</code>；</li>
+        <li>把 <code>ref_model.async_init_model_from_pretrained</code> 改为加载 Teacher 权重；</li>
+        <li>可选：新增 <code>--reward_free</code> 标志，直接把 advantages 置零，跳过 RM 前向；</li>
+        <li>其余代码（experience_maker / ppo_actor / PolicyLoss / broadcast）<b>一行都不用改</b>。</li>
+      </ul>
+    </li>
+  </ol>
+</div>
+
+</main>
+
+<footer>
+  生成自当前工作区 <code>d:\bojiang\work\project\RL\OpenRLHF</code> ·
+  基于 <code>openrlhf/trainer/{ppo_trainer.py, ppo_utils/*, ray/*}</code> &amp; <code>openrlhf/models/{loss.py, utils.py, actor.py}</code> 的源码梳理
+</footer>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'dark',
+    themeVariables: {
+      darkMode: true,
+      background: '#172241',
+      primaryColor: '#1e3a8a',
+      primaryTextColor: '#e2e8f0',
+      primaryBorderColor: '#38bdf8',
+      lineColor: '#94a3b8',
+      secondaryColor: '#701a46',
+      tertiaryColor: '#064e3b',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
+    },
+    flowchart: { curve: 'basis', padding: 12, useMaxWidth: true }
+  });
+</script>
+
+</body>
+</html>
